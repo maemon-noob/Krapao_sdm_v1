@@ -1,0 +1,162 @@
+# Krapao_sdm_v1
+
+**A Jev-style boolean decision router: context + question in, one strict `yes` or `no` out.**
+
+TypeSafe Jev returns typed decisions (boolean / choice / score) with probabilities and no prose. Krapao SDM v1 gives a general OpenAI-compatible LLM that same shape: one context, one question, one typed boolean answer. It wraps the model with a fixed instruction, deterministic decoding, a strict parser and a single-dispatch transport, and it records every decision as a trace with the model's full reasoning.
+
+Tested live with **`mistral-5-nano`** through the **`custom`** provider.
+
+## What it does
+
+```
+POST /v1/decide
+{"context": "The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.",
+ "question": "Did the shipment arrive before the warehouse closed?"}
+
+-> {"id":"sdm-…","answer":"yes","confidence":0.99,"model":"mistral-5-nano",
+    "provider":"custom","latencyMs":1003,"usage":{"in":256,"out":88},"costUsd":0}
+```
+
+- **Typed boolean contract.** The model is instructed to reply with only `{"answer":"YES"|"NO","confidence":0..1}`. The router normalizes to lowercase `yes` / `no`.
+- **Closed-world rule.** Answer `YES` only when the context clearly establishes the claim; answer `NO` when it contradicts it or does not contain enough evidence. Missing information is `NO`, not a guess.
+- **Strict parser, never guesses.** Accepts the JSON contract, a plain `YES`/`NO`, or a labelled answer line. Ambiguous content (both `YES` and `NO`) is rejected with `502 unparseable_decision`. If the content is empty but the model's reasoning ends in a decision, that decision is used and marked `answerSource: "reasoning"` in the trace.
+- **One dispatch.** Exactly one upstream POST per decision. No retries, no fallbacks, no second opinion, no hidden review call. Redirects, 4xx/5xx, malformed JSON and timeouts are terminal errors.
+- **Auditable.** Each decision stores the prompt, raw content, reasoning, finish reason, token usage, latency, cost and route in `/v1/traces`, `/v1/traces/:id` and the `/ui` viewer. Set `SDM_TRACE_FILE` for one JSON line per decision.
+- **Deterministic routing.** A single `decider` slot; `/v1/route` previews the route and estimated prompt tokens with zero inference calls.
+
+## Measured result
+
+Live run through the actual `DecisionRouter` on a hand-built labeled set of **48 balanced decisions** (24 `yes` / 24 `no`, 22 categories: dates, policy, negation, arithmetic, multi-condition rules, missing information, etc.), **2 repeats**, `mistral-5-nano` via `custom`, temperature 0, default effort, `max_tokens: 8192`, `$0` marginal cost:
+
+| Metric | Value |
+|---|---:|
+| Decisions | 96 (48 × 2 runs) |
+| Correct | **96 / 96 (100%)** |
+| Run 1 / Run 2 | 48/48 · 48/48 |
+| Answer flips across runs | **0** |
+| Parse failures / errors | 0 |
+| Answer source | 96 content, 0 reasoning fallback |
+| Latency | mean 908 ms · p50 560 ms · p95 1,721 ms · max 9,017 ms |
+| Tokens | 25,782 in · 14,725 out (mean 153 out/decision) |
+| Cost | $0.000000 |
+| Confidence | present 96/96 · mean 0.984 · range 0.82–0.99 |
+
+Read this honestly: 48 cases is a smoke-test set for the protocol, not a capability benchmark. The model got everything right, so confidence was **not calibrated** by this run — it sat near 0.99 almost everywhere and should be treated as advisory, not a probability. During development, one earlier run at `max_tokens: 4096` hit the ceiling in reasoning on a date case (`finish_reason: length`, empty content); the reasoning fallback recovered the correct answer, and the default was raised to 8192.
+
+Reproduce:
+
+```sh
+npm ci --ignore-scripts
+npm run verify          # typecheck + 36 tests + build
+npm run eval            # 48 cases x RUNS (default 1; use RUNS=2 for repeats)
+```
+
+The eval reads provider credentials from `/root/workspace/krapao_v1/env.registry` when `SDM_BASE_URL` / `SDM_API_KEY` are not set in the environment. Results land in `eval/results/mistral-nano-v1/` (`answers.jsonl`, `results.csv`, `summary.json`).
+
+## Run locally
+
+Requires Node 22.13+ (Node 26 tested).
+
+```sh
+npm ci --ignore-scripts
+npm run verify
+SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
+  SDM_MODEL=mistral-5-nano SDM_PROVIDER=custom \
+  npm run serve          # http://127.0.0.1:8099
+```
+
+`NANO_BASE_URL` / `NANO_API_KEY` and `CUSTOM_BASE_URL` / `CUSTOM_API_KEY` are accepted as credential fallbacks. With no base URL (or `SDM_FORCE_MOCK=1`) the router runs an explicit offline mock provider; `/healthz` reports `"mock": true`, and the `decide` CLI refuses to run on mock unless `--allow-mock` is passed.
+
+### API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/decide` | `{"context","question"}` → `{"id","answer":"yes"\|"no","confidence","model","provider","latencyMs","usage","costUsd"}` |
+| `POST /v1/route` | Route preview, **zero** inference calls |
+| `POST /v1/chat/completions` | OpenAI-compatible alias (`model: krapao_sdm_v1`). Returns `yes`/`no` as the assistant content. Accepts `context`+`question` top-level fields, `CONTEXT:`/`QUESTION:` labels, or prior messages as context and the last user message as question |
+| `GET /v1/models` | Virtual alias + configured decider model |
+| `GET /v1/traces`, `/v1/traces/:id` | Recent traces / full trace with prompt and reasoning |
+| `GET /ui` | Live trace viewer |
+| `GET /healthz` | Liveness, model, provider, mock flag, trace count |
+
+OpenAI-compatible example:
+
+```sh
+curl -s localhost:8099/v1/chat/completions -H 'content-type: application/json' -d '{
+  "model": "krapao_sdm_v1",
+  "messages": [
+    {"role": "system", "content": "The clinic is open Monday through Friday."},
+    {"role": "user", "content": "Is the clinic open on Saturday?"}
+  ]
+}'
+# -> choices[0].message.content == "no"
+```
+
+Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fallbacks` are rejected with HTTP 400. Unknown models return 404. If `SDM_API_KEYS` is set, `/v1/*` and `/ui` require `Authorization: Bearer <key>`; `/healthz` stays open.
+
+### Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SDM_PROVIDER` | `custom` | Provider name recorded in traces |
+| `SDM_MODEL` | `mistral-5-nano` | Decider model ID |
+| `SDM_BASE_URL` | — | OpenAI-compatible API root (not `/chat/completions`) |
+| `SDM_API_KEY` | — | Bearer token for the endpoint |
+| `SDM_REASONING_EFFORT` | model default | Optional effort value forwarded as `reasoning_effort` |
+| `SDM_TEMPERATURE` | `0` | Decoding temperature |
+| `SDM_MAX_TOKENS` | `8192` | Output ceiling (includes reasoning tokens on reasoning models) |
+| `SDM_PRICE_IN` / `SDM_PRICE_OUT` | `0` / `0` | USD per 1M tokens; local endpoints are $0 |
+| `SDM_CONTEXT_WINDOW` | `500000` | Informational model context window |
+| `SDM_MAX_CONTEXT_CHARS` / `SDM_MAX_QUESTION_CHARS` | `300000` / `4000` | Input limits → HTTP 413 |
+| `SDM_PORT` / `SDM_HOST` | `8099` / `127.0.0.1` | Server bind |
+| `SDM_REQUEST_TIMEOUT_MS` | `120000` | Per-decision upstream timeout |
+| `SDM_TRACE_FILE` | — | Append one JSON trace per decision |
+| `SDM_TRACE_LIMIT` | `500` | In-memory trace ring size |
+| `SDM_TRACE_REASONING` | `1` | Store model reasoning in traces |
+| `SDM_API_KEYS` | — | Optional comma-separated client keys |
+| `SDM_FORCE_MOCK` | `0` | Force the explicit offline mock |
+
+### CLI
+
+```sh
+npm run decide -- --context "The meeting is at 14:00 UTC. Priya is UTC+7." \
+                  --question "Is the meeting at 21:00 her time?" --one-word
+# yes
+npm run models
+```
+
+## What it is not
+
+- It is still an LLM behind the router. The binary output is enforced, correctness is not. Validate on your own traffic before using decisions to gate anything irreversible.
+- Confidence is whatever the model states; it is not calibrated by this router.
+- Closed-world `NO` is the right default for gated decisions but can disagree with open-world questions where "not stated" should be "unknown". If you need abstention, change the prompt and parser deliberately — v1 does not have a third answer.
+- Prompt instructions tell the model to treat the context as data, but that is not a security boundary.
+- Privacy: the full context and question are sent to the configured provider and stored in memory/trace. Use an approved endpoint and keep secrets out of context; disable reasoning persistence with `SDM_TRACE_REASONING=0` if needed.
+
+## Tests
+
+```sh
+npm test
+```
+
+36 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout) and `test/server.test.ts` (decide, route preview, chat compatibility, auth, UI, model list).
+
+## Layout
+
+```
+src/
+  config.ts              environment → SdmConfig
+  prompt.ts              fixed Jev-style instruction + context/question builder
+  parse.ts               strict JSON / YES-NO parser
+  router.ts              one-dispatch DecisionRouter (preview + decide + trace)
+  server.ts              Hono HTTP API, OpenAI compatibility, trace UI
+  runtime.ts             config + provider + router wiring
+  providers/             OpenAI-compatible adapter, explicit mock
+  trace.ts               in-memory ring + optional JSONL log
+  cli.ts                 serve / decide / route / models
+eval/
+  cases.json             48 labeled decisions (24 yes / 24 no)
+  run.mjs                live Router evaluation → answers.jsonl, results.csv, summary.json
+  results/mistral-nano-v1/  recorded live run
+test/                    36 tests
+```

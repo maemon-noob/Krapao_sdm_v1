@@ -1,0 +1,15 @@
+Krapao_sdm_v1 1.0.0 — Jev-style boolean decision router
+
+This project follows the structural conventions of Krapao v1 / Maestro, by
+Walid Boulanouar and Maestro contributors (MIT), and adapts the typed boolean
+decision shape popularised by TypeSafe Jev (typed answer + probability, no
+prose). The router code itself is a focused rewrite for one decision slot.
+
+Original project: Maestro, by Walid Boulanouar and Maestro contributors
+Copyright (c) 2026 Walid Boulanouar and Maestro contributors
+Source: https://github.com/walidboulanouar/maestro
+License: MIT. The original copyright and permission notice are reproduced
+verbatim in LICENSE. Retain that notice in redistributions.
+
+This is not an official Maestro, TypeSafe or Hermes release. Project names
+identify their sources; no affiliation, sponsorship or endorsement is implied.

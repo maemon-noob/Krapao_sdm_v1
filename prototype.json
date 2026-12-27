@@ -1,0 +1,12 @@
+{
+  "updated": "2026-12-27",
+  "models": [
+    {
+      "slot": "decider",
+      "id": "mistral-5-nano",
+      "provider": "custom",
+      "price": { "in": 0, "out": 0, "updated": "2026-12-27" },
+      "contextWindow": 500000
+    }
+  ]
+}

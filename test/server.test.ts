@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { createApp, splitContextAndQuestion } from "../src/server.js";
+import { createRuntime } from "../src/runtime.js";
+import { MockProvider } from "../src/providers/mock.js";
+
+function appWith(env: NodeJS.ProcessEnv = {}) {
+  const runtime = createRuntime({ SDM_FORCE_MOCK: "1", ...env });
+  return { app: createApp(runtime.router), runtime };
+}
+
+describe("HTTP API", () => {
+  it("POST /v1/decide returns yes/no and keeps a trace", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        context: "The warehouse closes at 18:00. The shipment arrived at 16:40.",
+        question: "Did the shipment arrive before close?",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { answer: string; id: string; confidence: number };
+    expect(body.answer).toBe("yes");
+    expect(typeof body.confidence).toBe("number");
+    expect(body.id).toMatch(/^sdm-/);
+
+    const traceRes = await app.request(`/v1/traces/${body.id}`);
+    expect(traceRes.status).toBe(200);
+    const trace = (await traceRes.json()) as { prompt: { system: string }; raw: { reasoning: string } };
+    expect(trace.prompt.system).toContain("binary decision model");
+    expect(trace.raw.reasoning.length).toBeGreaterThan(0);
+  });
+
+  it("POST /v1/decide returns no for a negative case", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context: "MOCK-NO", question: "Is it true?" }),
+    });
+    expect(((await res.json()) as { answer: string }).answer).toBe("no");
+  });
+
+  it("rejects invalid /v1/decide input", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context: "x", question: "   " }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_input");
+  });
+
+  it("POST /v1/route previews without inference", async () => {
+    const { app, runtime } = appWith();
+    const res = await app.request("/v1/route", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context: "ctx", question: "Is ctx ctx?" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model: string; provider: string };
+    expect(body.model).toBe("mistral-5-nano");
+    expect(runtime.router.traces.size()).toBe(0);
+  });
+
+  it("OpenAI-compatible chat completions returns one word", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "krapao_sdm_v1",
+        messages: [
+          { role: "system", content: "Clinic is open Monday-Friday." },
+          { role: "user", content: "Is the clinic open on Wednesday?" },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      object: string;
+      choices: { message: { content: string } }[];
+      usage: { total_tokens: number };
+      model: string;
+    };
+    expect(body.object).toBe("chat.completion");
+    expect(body.choices[0]!.message.content).toBe("yes");
+    expect(body.model).toBe("mistral-5-nano");
+    expect(body.usage.total_tokens).toBeGreaterThan(0);
+  });
+
+  it("chat completions accepts explicit context+question fields", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "krapao_sdm_v1",
+        context: "MOCK-NO",
+        question: "Is it true?",
+        messages: [{ role: "user", content: "ignored when fields present" }],
+      }),
+    });
+    const body = (await res.json()) as { choices: { message: { content: string } }[] };
+    expect(body.choices[0]!.message.content).toBe("no");
+  });
+
+  it("rejects multi-completion, streaming and unknown models", async () => {
+    const { app } = appWith();
+    const call = (payload: Record<string, unknown>) =>
+      app.request("/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    expect((await call({ model: "krapao_sdm_v1", n: 2, messages: [{ role: "user", content: "x" }] })).status).toBe(400);
+    expect(
+      (await call({ model: "krapao_sdm_v1", stream: true, messages: [{ role: "user", content: "x" }] })).status,
+    ).toBe(400);
+    expect((await call({ model: "other-model", messages: [{ role: "user", content: "x" }] })).status).toBe(404);
+    expect((await call({ model: "krapao_sdm_v1", messages: [{ role: "assistant", content: "x" }] })).status).toBe(400);
+  });
+
+  it("enforces optional bearer auth but leaves /healthz open", async () => {
+    const { app } = appWith({ SDM_API_KEYS: "secret-key" });
+    expect((await app.request("/healthz")).status).toBe(200);
+    expect((await app.request("/v1/models")).status).toBe(401);
+    const ok = await app.request("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer secret-key" },
+      body: JSON.stringify({ context: "c", question: "q?" }),
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("serves the trace UI and model list", async () => {
+    const { app } = appWith();
+    const ui = await app.request("/ui");
+    expect(ui.status).toBe(200);
+    expect(await ui.text()).toContain("Krapao");
+    const models = (await (await app.request("/v1/models")).json()) as {
+      data: { id: string }[];
+    };
+    expect(models.data.map((m) => m.id)).toContain("krapao_sdm_v1");
+    expect(models.data.map((m) => m.id)).toContain("mistral-5-nano");
+  });
+
+  it("exposes a mock indicator on /healthz", async () => {
+    const { app } = appWith();
+    const health = (await (await app.request("/healthz")).json()) as { mock: boolean; model: string };
+    expect(health.mock).toBe(true);
+    expect(health.model).toBe("mistral-5-nano");
+  });
+});
+
+describe("splitContextAndQuestion", () => {
+  it("splits prior messages as context and the last user message as question", () => {
+    const split = splitContextAndQuestion([
+      { role: "system", content: "Policy text" },
+      { role: "user", content: "Is the claim valid?" },
+    ]);
+    expect(split).toEqual({ ok: true, context: "Policy text", question: "Is the claim valid?" });
+  });
+
+  it("extracts fenced CONTEXT/QUESTION labels", () => {
+    const split = splitContextAndQuestion([
+      {
+        role: "user",
+        content: "CONTEXT:\n<<<\nA is 1.\n>>>\n\nQUESTION:\nIs A 1?\n\nReturn only the JSON decision object.",
+      },
+    ]);
+    expect(split).toEqual({ ok: true, context: "A is 1.", question: "Is A 1?" });
+  });
+
+  it("fails when there is no user message", () => {
+    const split = splitContextAndQuestion([{ role: "system", content: "x" }]);
+    expect(split.ok).toBe(false);
+  });
+
+  it("mock provider is selectable through runtime override", () => {
+    const runtime = createRuntime({}, new MockProvider());
+    expect(runtime.router.provider.name).toBe("mock");
+  });
+});

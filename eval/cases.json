@@ -1,0 +1,338 @@
+[
+  {
+    "id": 1,
+    "category": "schedule",
+    "context": "The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.",
+    "question": "Did the shipment arrive before the warehouse closed?",
+    "expected": "yes"
+  },
+  {
+    "id": 2,
+    "category": "schedule",
+    "context": "The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.",
+    "question": "Did the shipment arrive after the warehouse closed?",
+    "expected": "no"
+  },
+  {
+    "id": 3,
+    "category": "returns",
+    "context": "Returns are allowed within 30 days of delivery for Gold-tier customers. Order #4471 was placed by a Gold-tier customer. Delivery was March 9. Today is April 2.",
+    "question": "Is the return still within the 30-day window?",
+    "expected": "yes"
+  },
+  {
+    "id": 4,
+    "category": "returns",
+    "context": "Returns are allowed within 30 days of delivery for Gold-tier customers. Order #4471 was placed by a Gold-tier customer. Delivery was March 9. Today is April 19.",
+    "question": "Is the return still within the 30-day window?",
+    "expected": "no"
+  },
+  {
+    "id": 5,
+    "category": "finance",
+    "context": "Acme's Q3 revenue was $12.4M, up from $10.8M in Q2. Costs were $9.9M.",
+    "question": "Did revenue increase from Q2 to Q3?",
+    "expected": "yes"
+  },
+  {
+    "id": 6,
+    "category": "finance",
+    "context": "Acme's Q3 revenue was $12.4M, up from $10.8M in Q2. Costs were $9.9M.",
+    "question": "Was Q3 revenue above $13M?",
+    "expected": "no"
+  },
+  {
+    "id": 7,
+    "category": "logs",
+    "context": "The server log shows 14 requests to /api/orders. 6 returned HTTP 200 and 8 returned HTTP 500.",
+    "question": "Did more than half of the /api/orders requests succeed?",
+    "expected": "no"
+  },
+  {
+    "id": 8,
+    "category": "logs",
+    "context": "The server log shows 14 requests to /api/orders. 9 returned HTTP 200 and 5 returned HTTP 500.",
+    "question": "Did more than half of the /api/orders requests succeed?",
+    "expected": "yes"
+  },
+  {
+    "id": 9,
+    "category": "policy",
+    "context": "Policy: refunds require a receipt. Maria requested a refund but has no receipt.",
+    "question": "Is Maria eligible for a refund?",
+    "expected": "no"
+  },
+  {
+    "id": 10,
+    "category": "policy",
+    "context": "Policy: refunds require a receipt. Tom requested a refund and attached receipt #889.",
+    "question": "Is Tom's refund request supported by a receipt?",
+    "expected": "yes"
+  },
+  {
+    "id": 11,
+    "category": "contract",
+    "context": "The contract starts January 1 and runs 12 months. Either party may terminate with 60 days' written notice.",
+    "question": "Can the contract be validly terminated on January 15 with notice given January 1?",
+    "expected": "no"
+  },
+  {
+    "id": 12,
+    "category": "contract",
+    "context": "The contract starts January 1 and runs 12 months. Either party may terminate with 60 days' written notice.",
+    "question": "Can the contract be validly terminated on January 5 with notice given November 1 of the prior year?",
+    "expected": "yes"
+  },
+  {
+    "id": 13,
+    "category": "negation",
+    "context": "The test suite passed on the first run. No test was skipped.",
+    "question": "Were any tests skipped?",
+    "expected": "no"
+  },
+  {
+    "id": 14,
+    "category": "negation",
+    "context": "The suite has 12 tests. All 12 ran, all 12 passed, and 0 were skipped.",
+    "question": "Did all tests pass?",
+    "expected": "yes"
+  },
+  {
+    "id": 15,
+    "category": "missing-info",
+    "context": "The package shipped on Monday.",
+    "question": "Will it arrive by Thursday?",
+    "expected": "no"
+  },
+  {
+    "id": 16,
+    "category": "timezone",
+    "context": "The meeting is at 14:00 UTC. Priya's local timezone is UTC+7.",
+    "question": "Is the meeting at 21:00 Priya's local time?",
+    "expected": "yes"
+  },
+  {
+    "id": 17,
+    "category": "timezone",
+    "context": "The meeting is at 14:00 UTC. Priya's local timezone is UTC+7.",
+    "question": "Is the meeting at 20:00 Priya's local time?",
+    "expected": "no"
+  },
+  {
+    "id": 18,
+    "category": "arithmetic",
+    "context": "A tank starts with 500 L. 120 L are drained, then 45 L are added.",
+    "question": "Does the tank now hold 425 L?",
+    "expected": "yes"
+  },
+  {
+    "id": 19,
+    "category": "arithmetic",
+    "context": "A tank starts with 500 L. 120 L are drained, then 45 L are added.",
+    "question": "Does the tank now hold more than 450 L?",
+    "expected": "no"
+  },
+  {
+    "id": 20,
+    "category": "capacity",
+    "context": "Three servers: A has 2.1 GB free, B has 4.8 GB free, C has 1.4 GB free. The deployment needs 5 GB free on a single server.",
+    "question": "Can the deployment run on any single server?",
+    "expected": "no"
+  },
+  {
+    "id": 21,
+    "category": "capacity",
+    "context": "Three servers: A has 2.1 GB free, B has 5.6 GB free, C has 1.4 GB free. The deployment needs 5 GB free on a single server.",
+    "question": "Can the deployment run on any single server?",
+    "expected": "yes"
+  },
+  {
+    "id": 22,
+    "category": "finance",
+    "context": "The invoice total is $1,240. A 10% late fee applies after the due date. The invoice is 5 days late.",
+    "question": "Is the amount due now $1,364?",
+    "expected": "yes"
+  },
+  {
+    "id": 23,
+    "category": "finance",
+    "context": "The invoice total is $1,240. A 10% late fee applies after the due date. The invoice is 5 days late.",
+    "question": "Is the amount due now $1,300?",
+    "expected": "no"
+  },
+  {
+    "id": 24,
+    "category": "policy",
+    "context": "Emails from @example.com are internal. Messages from external senders must be tagged EXTERNAL. A message from dan@partner.org arrived and was not tagged.",
+    "question": "Was the message from dan@partner.org tagged EXTERNAL?",
+    "expected": "no"
+  },
+  {
+    "id": 25,
+    "category": "build",
+    "context": "The build failed only on Windows. It passed on Linux and macOS.",
+    "question": "Did the build pass on macOS?",
+    "expected": "yes"
+  },
+  {
+    "id": 26,
+    "category": "build",
+    "context": "The build failed only on Windows. It passed on Linux and macOS.",
+    "question": "Did the build pass on Linux?",
+    "expected": "yes"
+  },
+  {
+    "id": 27,
+    "category": "schedule",
+    "context": "The clinic is open Monday through Friday. Today is Saturday.",
+    "question": "Is the clinic open today?",
+    "expected": "no"
+  },
+  {
+    "id": 28,
+    "category": "schedule",
+    "context": "The clinic is open Monday through Friday. Today is Wednesday.",
+    "question": "Is the clinic open today?",
+    "expected": "yes"
+  },
+  {
+    "id": 29,
+    "category": "ledger",
+    "context": "Ledger: account 100 has balance $0. Account 200 has balance $3,500.",
+    "question": "Is account 100 overdrawn?",
+    "expected": "no"
+  },
+  {
+    "id": 30,
+    "category": "ledger",
+    "context": "Ledger: account 100 has balance -$250. Account 200 has balance $3,500.",
+    "question": "Is account 100 overdrawn?",
+    "expected": "yes"
+  },
+  {
+    "id": 31,
+    "category": "definition",
+    "context": "A test is flaky if it both passes and fails on the same commit. Test X passed three times and failed once on commit abc123.",
+    "question": "Is test X flaky under this definition?",
+    "expected": "yes"
+  },
+  {
+    "id": 32,
+    "category": "definition",
+    "context": "A test is flaky if it both passes and fails on the same commit. Test Y passed five times on commit def456 and was never run on any other commit.",
+    "question": "Is test Y flaky under this definition?",
+    "expected": "no"
+  },
+  {
+    "id": 33,
+    "category": "rate-limit",
+    "context": "The API allows at most 5 requests per second per key. Key K sent requests at 6 per second for 2 seconds.",
+    "question": "Did key K exceed its rate limit?",
+    "expected": "yes"
+  },
+  {
+    "id": 34,
+    "category": "rate-limit",
+    "context": "The API allows at most 10 requests per second per key. Key K sent requests at 6 per second for 2 seconds.",
+    "question": "Did key K exceed its rate limit?",
+    "expected": "no"
+  },
+  {
+    "id": 35,
+    "category": "release",
+    "context": "The release notes say v3.2 fixes the login bug. The deployed version is v3.2.",
+    "question": "Does the deployed version include the login bug fix?",
+    "expected": "yes"
+  },
+  {
+    "id": 36,
+    "category": "release",
+    "context": "The release notes say v3.2 fixes the login bug. The deployed version is v3.1.",
+    "question": "Does the deployed version include the login bug fix?",
+    "expected": "no"
+  },
+  {
+    "id": 37,
+    "category": "screening",
+    "context": "A candidate passes screening if they have 3 or more years of experience and a valid work permit. Jonas has 4 years of experience and no work permit.",
+    "question": "Does Jonas pass screening?",
+    "expected": "no"
+  },
+  {
+    "id": 38,
+    "category": "screening",
+    "context": "A candidate passes screening if they have 3 or more years of experience and a valid work permit. Jonas has 4 years of experience and a valid work permit.",
+    "question": "Does Jonas pass screening?",
+    "expected": "yes"
+  },
+  {
+    "id": 39,
+    "category": "courier",
+    "context": "The shipment weighs 18 kg. The courier's limit for standard delivery is 20 kg and for freight is 30 kg.",
+    "question": "Is the shipment eligible for standard delivery?",
+    "expected": "yes"
+  },
+  {
+    "id": 40,
+    "category": "courier",
+    "context": "The shipment weighs 24 kg. The courier's limit for standard delivery is 20 kg and for freight is 30 kg.",
+    "question": "Is the shipment eligible for standard delivery?",
+    "expected": "no"
+  },
+  {
+    "id": 41,
+    "category": "budget",
+    "context": "The grant budget is $50,000. Equipment costs $31,000, travel costs $9,500, and 8% of the $50,000 budget must be held as contingency.",
+    "question": "Does the plan fit within the budget?",
+    "expected": "yes"
+  },
+  {
+    "id": 42,
+    "category": "budget",
+    "context": "The grant budget is $50,000. Equipment costs $39,000, travel costs $8,000, and 8% of the $50,000 budget must be held as contingency.",
+    "question": "Does the plan fit within the budget?",
+    "expected": "no"
+  },
+  {
+    "id": 43,
+    "category": "missing-info",
+    "context": "If the cache is enabled, response time drops below 100 ms. The cache is disabled.",
+    "question": "Is response time below 100 ms?",
+    "expected": "no"
+  },
+  {
+    "id": 44,
+    "category": "implication",
+    "context": "If the cache is enabled, response time drops below 100 ms. The cache is enabled.",
+    "question": "Is response time below 100 ms?",
+    "expected": "yes"
+  },
+  {
+    "id": 45,
+    "category": "invoice-date",
+    "context": "Payment is due 45 days after the invoice date. The invoice date is January 3. Payment was received February 10.",
+    "question": "Was payment made on time?",
+    "expected": "yes"
+  },
+  {
+    "id": 46,
+    "category": "invoice-date",
+    "context": "Payment is due 45 days after the invoice date. The invoice date is January 3. Payment was received February 20.",
+    "question": "Was payment made on time?",
+    "expected": "no"
+  },
+  {
+    "id": 47,
+    "category": "split",
+    "context": "The dataset has 1,200 rows: 900 in the train split and 300 in the test split.",
+    "question": "Is the test split 25% of the dataset?",
+    "expected": "yes"
+  },
+  {
+    "id": 48,
+    "category": "split",
+    "context": "The dataset has 1,200 rows: 900 in the train split and 300 in the test split.",
+    "question": "Is the test split 20% of the dataset?",
+    "expected": "no"
+  }
+]

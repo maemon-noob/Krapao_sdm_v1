@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0 — 2026-12-27
+
+- Initial release of **Krapao_sdm_v1**, a Jev-style boolean decision router.
+- `POST /v1/decide` turns `{context, question}` into a strict `yes`/`no` answer with optional confidence; `POST /v1/chat/completions` exposes the same decision through an OpenAI-compatible alias.
+- Single decider slot, exactly one upstream call per decision, no retries, no fallbacks. `/v1/route` previews the route with zero inference calls.
+- Strict parser: typed JSON contract or plain YES/NO; ambiguous output is rejected; empty content falls back to the last decision in model reasoning and is marked in the trace.
+- Closed-world rule: `NO` unless the context clearly establishes the claim.
+- Traces with prompt, raw content, reasoning, usage, latency and cost; `/v1/traces`, `/v1/traces/:id` and `/ui` viewer; optional JSONL trace file.
+- Live evaluation with `mistral-5-nano` via the `custom` provider on 48 balanced hand-built decisions × 2 runs: 96/96 correct, 0 flips, mean 908 ms, $0.
+- 36 tests covering parser, router, single-dispatch transport and HTTP API.

@@ -1,0 +1,144 @@
+{
+  "generatedAt": "2026-12-27T15:34:42.522Z",
+  "service": "krapao_sdm_v1",
+  "model": "mistral-5-nano",
+  "provider": "custom",
+  "backend": "custom",
+  "reasoningEffort": null,
+  "temperature": 0,
+  "cases": 48,
+  "runs": 2,
+  "perRun": [
+    {
+      "run": 1,
+      "n": 48,
+      "correct": 48,
+      "accuracy": 1
+    },
+    {
+      "run": 2,
+      "n": 48,
+      "correct": 48,
+      "accuracy": 1
+    }
+  ],
+  "accuracy": 1,
+  "errors": 0,
+  "expectedBalance": {
+    "yes": 24,
+    "no": 24
+  },
+  "predicted": {
+    "yes": 48,
+    "no": 48
+  },
+  "answerSource": {
+    "content": 96,
+    "reasoning": 0
+  },
+  "confidence": {
+    "mean": 0.9844791666666657,
+    "present": 96
+  },
+  "latencyMs": {
+    "mean": 908.4375,
+    "p95": 1777
+  },
+  "tokens": {
+    "in": 25782,
+    "out": 14725
+  },
+  "costUsd": 0,
+  "categories": {
+    "schedule": {
+      "n": 4,
+      "correct": 4
+    },
+    "returns": {
+      "n": 2,
+      "correct": 2
+    },
+    "finance": {
+      "n": 4,
+      "correct": 4
+    },
+    "logs": {
+      "n": 2,
+      "correct": 2
+    },
+    "policy": {
+      "n": 3,
+      "correct": 3
+    },
+    "contract": {
+      "n": 2,
+      "correct": 2
+    },
+    "negation": {
+      "n": 2,
+      "correct": 2
+    },
+    "missing-info": {
+      "n": 2,
+      "correct": 2
+    },
+    "timezone": {
+      "n": 2,
+      "correct": 2
+    },
+    "arithmetic": {
+      "n": 2,
+      "correct": 2
+    },
+    "capacity": {
+      "n": 2,
+      "correct": 2
+    },
+    "build": {
+      "n": 2,
+      "correct": 2
+    },
+    "ledger": {
+      "n": 2,
+      "correct": 2
+    },
+    "definition": {
+      "n": 2,
+      "correct": 2
+    },
+    "rate-limit": {
+      "n": 2,
+      "correct": 2
+    },
+    "release": {
+      "n": 2,
+      "correct": 2
+    },
+    "screening": {
+      "n": 2,
+      "correct": 2
+    },
+    "courier": {
+      "n": 2,
+      "correct": 2
+    },
+    "budget": {
+      "n": 2,
+      "correct": 2
+    },
+    "implication": {
+      "n": 1,
+      "correct": 1
+    },
+    "invoice-date": {
+      "n": 2,
+      "correct": 2
+    },
+    "split": {
+      "n": 2,
+      "correct": 2
+    }
+  },
+  "flips": [],
+  "failures": []
+}
