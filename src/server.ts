@@ -563,7 +563,8 @@ async function loadTrace(id) {
   for (const [k, v] of [
     ['mode', t.mode || 'binary'],
     ...(t.mode === 'choice' ? [['choice index', t.choice ? t.choice.index : 'n/a']] : []),
-    ['model', t.model], ['provider', t.provider], ['confidence', t.confidence ?? 'n/a'],
+    ['model', (t.route && t.route.model) || t.model || 'n/a'],
+    ['provider', (t.route && t.route.provider) || t.provider || 'n/a'],
     ['source', t.answerSource || 'n/a'], ['latency', t.latencyMs + ' ms'],
     ['tokens', t.raw.usage.in + ' in / ' + t.raw.usage.out + ' out'],
     ['cost', '$' + Number(t.costUsd).toFixed(6)],
