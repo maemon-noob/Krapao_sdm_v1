@@ -34,6 +34,30 @@ export interface ProviderAdapter {
 
 export type Answer = "yes" | "no";
 
+export type DecisionMode = "binary" | "choice";
+
+export interface ChoiceInput {
+  context: string;
+  question: string;
+  choices: string[];
+}
+
+export interface ChoiceResult {
+  id: string;
+  mode: "choice";
+  /** The chosen choice text — same value as `choice`. */
+  answer: string;
+  choice: string;
+  /** 0-based index into the submitted `choices` array. */
+  index: number;
+  confidence: number | null;
+  model: string;
+  provider: string;
+  latencyMs: number;
+  usage: TokenUsage;
+  costUsd: number;
+}
+
 export interface ModelSpec {
   slot: string;
   id: string;
@@ -59,6 +83,7 @@ export interface RoutePreview {
 
 export interface DecisionResult {
   id: string;
+  mode: "binary";
   answer: Answer;
   confidence: number | null;
   model: string;
@@ -71,11 +96,13 @@ export interface DecisionResult {
 export interface DecisionTrace {
   id: string;
   ts: string;
+  mode: DecisionMode;
   input: {
     context: string;
     question: string;
     contextChars: number;
     questionChars: number;
+    choices?: string[];
   };
   route: {
     slot: string;
@@ -95,6 +122,8 @@ export interface DecisionTrace {
   };
   answer: Answer | null;
   answerSource: "content" | "reasoning" | null;
+  /** Set for mode "choice": the picked option and its 0-based index. */
+  choice: { text: string; index: number } | null;
   confidence: number | null;
   latencyMs: number;
   costUsd: number;
@@ -104,8 +133,10 @@ export interface DecisionTrace {
 export interface DecisionTraceSummary {
   id: string;
   ts: string;
+  mode: DecisionMode;
   question: string;
   answer: Answer | null;
+  choice: string | null;
   confidence: number | null;
   model: string;
   provider: string;

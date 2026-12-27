@@ -8,7 +8,7 @@ import { DecisionError, DecisionRouter, InputError } from "./router.js";
 import { UnparseableDecisionError } from "./parse.js";
 import { ProviderError } from "./providers/openai-compatible.js";
 import { VERSION } from "./version.js";
-import type { ChatMessage, DecisionInput } from "./types.js";
+import type { ChatMessage, ChoiceInput, DecisionInput } from "./types.js";
 import { FeedError, type TwitterFeed } from "./feed.js";
 import { MarketError, type BtcMarketData } from "./market.js";
 
@@ -45,6 +45,8 @@ interface ChatCompletionBody {
   context?: unknown;
   question?: unknown;
   reasoning_effort?: unknown;
+  mode?: unknown;
+  choices?: unknown;
 }
 
 const EFFORTS = new Set(["minimal", "low", "medium", "high", "max"]);
@@ -194,6 +196,33 @@ export function createApp(
     }
   });
 
+  app.post("/v1/choose", async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(errorBody("invalid_json", "request body must be JSON"), 400);
+    }
+    const input = body as Partial<ChoiceInput> & { reasoning_effort?: unknown };
+    const effort = effortFrom(input?.reasoning_effort);
+    if (effort === null) {
+      return c.json(errorBody("invalid_input", "reasoning_effort must be one of minimal, low, medium, high, max"), 400);
+    }
+    try {
+      const { result } = await router.choose(
+        {
+          context: input?.context as string,
+          question: input?.question as string,
+          choices: input?.choices as string[],
+        },
+        { reasoningEffort: effort },
+      );
+      return c.json(result);
+    } catch (error) {
+      return mapError(c, error);
+    }
+  });
+
   app.post("/v1/decide", async (c) => {
     let body: unknown;
     try {
@@ -201,12 +230,35 @@ export function createApp(
     } catch {
       return c.json(errorBody("invalid_json", "request body must be JSON"), 400);
     }
-    const input = body as Partial<DecisionInput> & { reasoning_effort?: unknown };
+    const input = body as Partial<DecisionInput> & {
+      reasoning_effort?: unknown;
+      mode?: unknown;
+      choices?: unknown;
+    };
     const effort = effortFrom(input?.reasoning_effort);
     if (effort === null) {
       return c.json(errorBody("invalid_input", "reasoning_effort must be one of minimal, low, medium, high, max"), 400);
     }
+    if (input?.mode !== undefined && input.mode !== "binary" && input.mode !== "choice") {
+      return c.json(errorBody("invalid_input", "mode must be binary or choice"), 400);
+    }
+    const hasChoices = input?.choices !== undefined;
+    const mode = input?.mode === "choice" || (input?.mode === undefined && hasChoices) ? "choice" : "binary";
+    if (mode === "binary" && hasChoices) {
+      return c.json(errorBody("invalid_input", "choices are only valid in choice mode"), 400);
+    }
     try {
+      if (mode === "choice") {
+        const { result } = await router.choose(
+          {
+            context: input?.context as string,
+            question: input?.question as string,
+            choices: input?.choices as string[],
+          },
+          { reasoningEffort: effort },
+        );
+        return c.json(result);
+      }
       const { result } = await router.decide(
         {
           context: input?.context as string,
@@ -265,23 +317,48 @@ export function createApp(
       if (effort === null) {
         return chatError(c, 400, "invalid_request", "reasoning_effort must be one of minimal, low, medium, high, max");
       }
-      const { result } = await router.decide(input, { reasoningEffort: effort });
+      if (body.mode !== undefined && body.mode !== "binary" && body.mode !== "choice") {
+        return chatError(c, 400, "invalid_request", "mode must be binary or choice");
+      }
+      const hasChoices = body.choices !== undefined;
+      const mode = body.mode === "choice" || (body.mode === undefined && hasChoices) ? "choice" : "binary";
+      if (mode === "binary" && hasChoices) {
+        return chatError(c, 400, "invalid_request", "choices are only valid in choice mode");
+      }
+
+      let content: string;
+      let id: string;
+      let usage: { in: number; out: number };
+      if (mode === "choice") {
+        const { result } = await router.choose(
+          { ...input, choices: body.choices as string[] },
+          { reasoningEffort: effort },
+        );
+        content = result.choice;
+        id = result.id;
+        usage = result.usage;
+      } else {
+        const { result } = await router.decide(input, { reasoningEffort: effort });
+        content = result.answer;
+        id = result.id;
+        usage = result.usage;
+      }
       return c.json({
-        id: `chatcmpl-${result.id.replace(/^sdm-/, "")}`,
+        id: `chatcmpl-${id.replace(/^sdm-/, "")}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
         model: config.model,
         choices: [
           {
             index: 0,
-            message: { role: "assistant", content: result.answer },
+            message: { role: "assistant", content },
             finish_reason: "stop",
           },
         ],
         usage: {
-          prompt_tokens: result.usage.in,
-          completion_tokens: result.usage.out,
-          total_tokens: result.usage.in + result.usage.out,
+          prompt_tokens: usage.in,
+          completion_tokens: usage.out,
+          total_tokens: usage.in + usage.out,
         },
         system_fingerprint: `krapao_sdm_v1@${VERSION}`,
       });
@@ -416,6 +493,8 @@ function uiHtml(): string {
   .meta { color:var(--dim); font-size:11px; }
   #detail { padding:20px 24px; overflow:auto; max-height:calc(100vh - 57px); }
   .answer { font-size:56px; font-weight:800; letter-spacing:-.02em; margin:4px 0 10px; }
+  .badge.choice { background:rgba(53,255,213,.08); color:var(--mint); text-transform:none; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+  .answer.choice { font-size:28px; line-height:1.3; word-break:break-word; color:var(--mint); }
   .answer.yes { color:var(--mint); } .answer.no { color:var(--red); }
   h2 { font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.1em; margin:20px 0 6px; }
   pre { margin:0; padding:14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; white-space:pre-wrap; word-break:break-word; }
@@ -445,10 +524,11 @@ function el(tag, cls, text) {
   return n;
 }
 
-function badge(answer, error) {
-  if (answer === 'yes') return el('span', 'badge yes', 'yes');
-  if (answer === 'no') return el('span', 'badge no', 'no');
-  return el('span', 'badge err', error ? 'error' : '—');
+function badge(r) {
+  if (r.answer === 'yes') return el('span', 'badge yes', 'yes');
+  if (r.answer === 'no') return el('span', 'badge no', 'no');
+  if (r.mode === 'choice' && r.choice) return el('span', 'badge choice', r.choice.length > 30 ? r.choice.slice(0, 29) + '…' : r.choice);
+  return el('span', 'badge err', r.error ? 'error' : '—');
 }
 
 function renderList(rows) {
@@ -462,7 +542,7 @@ function renderList(rows) {
     row.onclick = () => { selectedId = r.id; loadTrace(r.id); refresh(); };
     const q = el('div', 'q', r.question || '(no question)');
     const line = el('div');
-    line.append(badge(r.answer, false), document.createTextNode(' '));
+    line.append(badge(r), document.createTextNode(' '));
     line.append(el('span', 'meta', r.latencyMs + ' ms' + (r.confidence != null ? ' · conf ' + r.confidence : '')));
     row.append(q, line);
     listEl.append(row);
@@ -476,10 +556,13 @@ async function loadTrace(id) {
   detailEl.replaceChildren();
   detailEl.append(el('div', 'meta', t.ts + ' · ' + t.id));
   if (t.answer) detailEl.append(el('div', 'answer ' + t.answer, t.answer.toUpperCase()));
+  else if (t.mode === 'choice' && t.choice) detailEl.append(el('div', 'answer choice', t.choice.text));
   else detailEl.append(el('div', 'answer err', t.error ? 'ERROR' : '—'));
 
   const kv = el('div', 'kv');
   for (const [k, v] of [
+    ['mode', t.mode || 'binary'],
+    ...(t.mode === 'choice' ? [['choice index', t.choice ? t.choice.index : 'n/a']] : []),
     ['model', t.model], ['provider', t.provider], ['confidence', t.confidence ?? 'n/a'],
     ['source', t.answerSource || 'n/a'], ['latency', t.latencyMs + ' ms'],
     ['tokens', t.raw.usage.in + ' in / ' + t.raw.usage.out + ' out'],

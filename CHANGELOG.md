@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — 2026-12-27
+
+- Added a **multiple-choice mode** alongside yes/no: users supply their own 2–50 choices (max 500 chars each, no duplicates), Krapao SDM picks exactly one and returns it with its 0-based index, confidence and a single decider call.
+- Added `POST /v1/choose` and `mode: "choice"` on `POST /v1/decide` (choice mode is inferred when `choices` is sent and no mode is given). `POST /v1/chat/completions` accepts `choices` too and returns the chosen text as assistant content.
+- Added a strict choice parser (JSON choice/1-based label/index, exact text, numbered label, prose, last-choice-in-reasoning fallback) that rejects invented, ambiguous or conflicting picks with `502 unparseable_choice`; validation errors use `400 invalid_choices`.
+- Traces now record `mode`, the submitted `choices`, and the picked `{text,index}`; `/ui` renders choice traces; `demo.html` has a Yes/No ↔ Multiple choice switch and a choices textarea; CLI gained `choose`.
+- Added 18 tests (81 total).
+
 ## 1.2.0 — 2026-12-27
 
 - Added `trading_demo2.html`: every 60s fetches a large public BTC trading-data snapshot, shows every data line used, and asks `should I short bitcoin` and `should I long bitcoin` on the same context (reasoning effort low).

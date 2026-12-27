@@ -115,3 +115,71 @@ describe("DecisionRouter", () => {
     }
   });
 });
+
+describe("DecisionRouter choice mode", () => {
+  const CHOICES = ["Long bitcoin now", "Wait for confirmation", "Short bitcoin", "Stay flat"];
+
+  it("picks one of the supplied choices with one provider call", async () => {
+    const calls = { n: 0 };
+    const router = makeRouter('{"choice":"Short bitcoin","confidence":0.81}', {}, calls);
+    const { result, trace } = await router.choose({
+      context: "Bitcoin is down 60% from its high.",
+      question: "Which stance fits best?",
+      choices: CHOICES,
+    });
+    expect(result.mode).toBe("choice");
+    expect(result.choice).toBe("Short bitcoin");
+    expect(result.answer).toBe("Short bitcoin");
+    expect(result.index).toBe(2);
+    expect(result.confidence).toBe(0.81);
+    expect(calls.n).toBe(1);
+    expect(trace.mode).toBe("choice");
+    expect(trace.choice).toEqual({ text: "Short bitcoin", index: 2 });
+    expect(trace.input.choices).toEqual(CHOICES);
+    expect(trace.prompt.user).toContain("3. Short bitcoin");
+    expect(trace.prompt.user).toContain("4. Stay flat");
+    expect(trace.answer).toBeNull();
+  });
+
+  it("accepts exactly 50 choices and rejects 51", async () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => `Option ${i + 1}`);
+    const router = makeRouter('{"choice":"15"}');
+    const { result } = await router.choose({ context: "c", question: "q?", choices: fifty });
+    expect(result.choice).toBe("Option 15");
+    expect(result.index).toBe(14);
+    await expect(
+      router.choose({ context: "c", question: "q?", choices: [...fifty, "Option 51"] }),
+    ).rejects.toMatchObject({ code: "invalid_choices", status: 400 });
+  });
+
+  it("validates choice list bounds, blanks, duplicates, lengths and types", async () => {
+    const router = makeRouter('{"choice":"a"}');
+    await expect(router.choose({ context: "c", question: "q?", choices: ["only one"] })).rejects.toMatchObject({
+      code: "invalid_choices",
+    });
+    await expect(router.choose({ context: "c", question: "q?", choices: ["a", ""] })).rejects.toMatchObject({
+      code: "invalid_choices",
+    });
+    await expect(router.choose({ context: "c", question: "q?", choices: ["a", "A"] })).rejects.toMatchObject({
+      code: "invalid_choices",
+    });
+    await expect(
+      router.choose({ context: "c", question: "q?", choices: ["a", "x".repeat(501)] }),
+    ).rejects.toMatchObject({ code: "invalid_choices" });
+    await expect(
+      router.choose({ context: "c", question: "q?", choices: ["a", 5 as unknown as string] }),
+    ).rejects.toMatchObject({ code: "invalid_choices" });
+  });
+
+  it("stores an error trace and returns unparseable_choice for an invented pick", async () => {
+    const router = makeRouter('{"choice":"Buy ethereum"}');
+    await expect(
+      router.choose({ context: "c", question: "q?", choices: ["a", "b"] }),
+    ).rejects.toMatchObject({ code: "unparseable_choice", status: 502 });
+    const traces = router.traces.list(10);
+    expect(traces).toHaveLength(1);
+    expect(traces[0]!.mode).toBe("choice");
+    expect(traces[0]!.choice).toBeNull();
+    expect(traces[0]!.answer).toBeNull();
+  });
+});

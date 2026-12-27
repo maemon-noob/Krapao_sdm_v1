@@ -55,6 +55,91 @@ describe("HTTP API", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_input");
   });
 
+  it("POST /v1/choose picks exactly one supplied choice and traces the list", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/choose", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        context: "MOCK-NO",
+        question: "Which stance fits best?",
+        choices: ["Red", "Green", "Blue"],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      id: string;
+      mode: string;
+      answer: string;
+      choice: string;
+      index: number;
+      confidence: number;
+    };
+    expect(body.mode).toBe("choice");
+    expect(body.choice).toBe("Red");
+    expect(body.answer).toBe("Red");
+    expect(body.index).toBe(0);
+    expect(typeof body.confidence).toBe("number");
+
+    const trace = (await (await app.request(`/v1/traces/${body.id}`)).json()) as {
+      mode: string;
+      input: { choices: string[] };
+      prompt: { system: string; user: string };
+      choice: { text: string; index: number };
+    };
+    expect(trace.mode).toBe("choice");
+    expect(trace.input.choices).toEqual(["Red", "Green", "Blue"]);
+    expect(trace.prompt.system).toContain("multiple-choice decision model");
+    expect(trace.prompt.user).toContain("3. Blue");
+    expect(trace.choice).toEqual({ text: "Red", index: 0 });
+  });
+
+  it("/v1/decide supports explicit choice mode and infers it from choices", async () => {
+    const { app } = appWith();
+    const post = (payload: Record<string, unknown>) =>
+      app.request("/v1/decide", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const explicit = await post({ mode: "choice", context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
+    expect(explicit.status).toBe(200);
+    expect(((await explicit.json()) as { choice: string }).choice).toBe("Alpha");
+
+    const inferred = await post({ context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
+    expect(inferred.status).toBe(200);
+    const inferredBody = (await inferred.json()) as { mode: string; choice: string; index: number };
+    expect(inferredBody.mode).toBe("choice");
+    expect(inferredBody.choice).toBe("Alpha");
+    expect(inferredBody.index).toBe(0);
+
+    const binary = await post({ context: "c", question: "Yes?" });
+    expect(((await binary.json()) as { mode: string }).mode).toBe("binary");
+  });
+
+  it("rejects invalid choice requests over HTTP", async () => {
+    const { app } = appWith();
+    const post = (path: string, payload: Record<string, unknown>) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const code = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code;
+
+    const fiftyOne = Array.from({ length: 51 }, (_, i) => `Choice ${i + 1}`);
+    expect(await code(await post("/v1/choose", { context: "c", question: "q?", choices: fiftyOne }))).toBe("invalid_choices");
+    expect((await post("/v1/choose", { context: "c", question: "q?", choices: ["only"] })).status).toBe(400);
+    expect(await code(await post("/v1/choose", { context: "c", question: "q?", choices: ["a", "a"] }))).toBe("invalid_choices");
+    expect(await code(await post("/v1/choose", { context: "c", question: "q?" }))).toBe("invalid_choices");
+    expect(await code(await post("/v1/choose", { context: "c", question: "q?", choices: ["a", "b", "c"].slice(0, 2).concat("") }))).toBe("invalid_choices");
+    expect(await code(await post("/v1/decide", { mode: "binary", context: "c", question: "q?", choices: ["a", "b"] }))).toBe("invalid_input");
+    expect(await code(await post("/v1/decide", { mode: "ranked", context: "c", question: "q?", choices: ["a", "b"] }))).toBe("invalid_input");
+
+    const fifty = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1}`);
+    expect((await post("/v1/choose", { context: "c", question: "q?", choices: fifty })).status).toBe(200);
+  });
+
   it("POST /v1/route previews without inference", async () => {
     const { app, runtime } = appWith();
     const res = await app.request("/v1/route", {
@@ -110,6 +195,47 @@ describe("HTTP API", () => {
     expect(body.choices[0]!.message.content).toBe("no");
   });
 
+  it("chat completions accepts choices and returns the picked choice", async () => {
+    const { app } = appWith();
+    const call = (payload: Record<string, unknown>) =>
+      app.request("/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const res = await call({
+      model: "krapao_sdm_v1",
+      context: "c",
+      question: "Pick one?",
+      choices: ["Red", "Green", "Blue"],
+      messages: [{ role: "user", content: "ignored when fields present" }],
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { choices: { message: { content: string } }[] };
+    expect(body.choices[0]!.message.content).toBe("Red");
+
+    const tooMany = await call({
+      model: "krapao_sdm_v1",
+      context: "c",
+      question: "Pick one?",
+      choices: Array.from({ length: 51 }, (_, i) => `C${i}`),
+      messages: [{ role: "user", content: "x" }],
+    });
+    expect(tooMany.status).toBe(400);
+    expect(((await tooMany.json()) as { error: { code: string } }).error.code).toBe("invalid_choices");
+
+    const mismatch = await call({
+      model: "krapao_sdm_v1",
+      mode: "binary",
+      context: "c",
+      question: "q?",
+      choices: ["a", "b"],
+      messages: [{ role: "user", content: "x" }],
+    });
+    expect(mismatch.status).toBe(400);
+    expect(((await mismatch.json()) as { error: { code: string } }).error.code).toBe("invalid_request");
+  });
+
   it("rejects multi-completion, streaming and unknown models", async () => {
     const { app } = appWith();
     const call = (payload: Record<string, unknown>) =>
@@ -159,6 +285,9 @@ describe("HTTP API", () => {
     expect(html).toContain('id="context"');
     expect(html).toContain('id="question"');
     expect(html).toContain("/v1/decide");
+    expect(html).toContain("/v1/choose");
+    expect(html).toContain("Multiple choice");
+    expect(html).toContain('id="choices"');
     const redirect = await app.request("/demo");
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe("/demo.html");

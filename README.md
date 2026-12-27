@@ -1,8 +1,8 @@
 # Krapao_sdm_v1
 
-**A Jev-style boolean decision router: context + question in, one strict `yes` or `no` out.**
+**A Jev-style decision router: context + question in, one strict `yes` or `no` out — or one pick from your own list of up to 50 choices.**
 
-TypeSafe Jev returns typed decisions (boolean / choice / score) with probabilities and no prose. Krapao SDM v1 gives a general OpenAI-compatible LLM that same shape: one context, one question, one typed boolean answer. It wraps the model with a fixed instruction, deterministic decoding, a strict parser and a single-dispatch transport, and it records every decision as a trace with the model's full reasoning.
+TypeSafe Jev returns typed decisions (boolean / choice / score) with probabilities and no prose. Krapao SDM v1 gives a general OpenAI-compatible LLM that same shape: one context, one question, and either one typed boolean answer or one pick from user-supplied choices. It wraps the model with a fixed instruction, deterministic decoding, a strict parser and a single-dispatch transport, and it records every decision as a trace with the model's full reasoning.
 
 Tested live with **`mistral-5-nano`** through the **`custom`** provider.
 
@@ -13,11 +13,25 @@ POST /v1/decide
 {"context": "The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.",
  "question": "Did the shipment arrive before the warehouse closed?"}
 
--> {"id":"sdm-…","answer":"yes","confidence":0.99,"model":"mistral-5-nano",
+-> {"id":"sdm-…","mode":"binary","answer":"yes","confidence":0.99,"model":"mistral-5-nano",
     "provider":"custom","latencyMs":1003,"usage":{"in":256,"out":88},"costUsd":0}
 ```
 
-- **Typed boolean contract.** The model is instructed to reply with only `{"answer":"YES"|"NO","confidence":0..1}`. The router normalizes to lowercase `yes` / `no`.
+**Multiple-choice mode** (2–50 choices, pick exactly one):
+
+```
+POST /v1/choose
+{"context": "Bitcoin is down 60% from its high; funding is slightly negative and momentum is weak.",
+ "question": "Which stance fits this data best?",
+ "choices": ["Long bitcoin now", "Wait for confirmation", "Short bitcoin", "Stay flat"]}
+
+-> {"id":"sdm-…","mode":"choice","answer":"Stay flat","choice":"Stay flat","index":3,
+    "confidence":0.72,"model":"mistral-5-nano","provider":"custom","latencyMs":…,"usage":…,"costUsd":0}
+```
+
+- **Typed contracts.** Binary mode expects only `{"answer":"YES"|"NO","confidence":0..1}` (normalized to lowercase `yes` / `no`). Choice mode expects only `{"choice":"<exact text of a listed choice>","confidence":0..1}` and normalizes the result to the exact supplied choice text plus its 0-based `index`.
+- **Choice limits.** `choices` must be an array of **2 to 50** non-empty strings, at most 500 characters each, with no duplicates (case/whitespace-insensitive). Violations return `400 invalid_choices` before any model call. The pick can never be invented, merged or reworded — anything not resolving to exactly one supplied choice fails with `502 unparseable_choice`.
+- **Mode selection.** Call `POST /v1/choose`, or `POST /v1/decide` with `mode: "choice"`; sending `choices` to `/v1/decide` without a mode also selects choice mode. `mode: "binary"` together with `choices` is rejected (`400 invalid_input`).
 - **Closed-world rule.** Answer `YES` only when the context clearly establishes the claim; answer `NO` when it contradicts it or does not contain enough evidence. Missing information is `NO`, not a guess.
 - **Strict parser, never guesses.** Accepts the JSON contract, a plain `YES`/`NO`, or a labelled answer line. Ambiguous content (both `YES` and `NO`) is rejected with `502 unparseable_decision`. If the content is empty but the model's reasoning ends in a decision, that decision is used and marked `answerSource: "reasoning"` in the trace.
 - **One dispatch.** Exactly one upstream POST per decision. No retries, no fallbacks, no second opinion, no hidden review call. Redirects, 4xx/5xx, malformed JSON and timeouts are terminal errors.
@@ -71,13 +85,14 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /v1/decide` | `{"context","question","reasoning_effort"?}` → `{"id","answer":"yes"\|"no","confidence","model","provider","latencyMs","usage","costUsd"}` |
+| `POST /v1/decide` | `{"context","question","reasoning_effort"?, "mode"?:"binary"\|"choice", "choices"?}` → binary: `{"id","mode":"binary","answer":"yes"\|"no","confidence",...}`; choice: `{"id","mode":"choice","answer","choice","index","confidence",...}` |
+| `POST /v1/choose` | `{"context","question","choices":[...2..50],"reasoning_effort"?}` → `{"id","mode":"choice","answer","choice","index","confidence","model","provider","latencyMs","usage","costUsd"}` |
 | `POST /v1/route` | Route preview, **zero** inference calls |
-| `POST /v1/chat/completions` | OpenAI-compatible alias (`model: krapao_sdm_v1`). Returns `yes`/`no` as the assistant content. Accepts `context`+`question` top-level fields, `CONTEXT:`/`QUESTION:` labels, or prior messages as context and the last user message as question |
+| `POST /v1/chat/completions` | OpenAI-compatible alias (`model: krapao_sdm_v1`). Returns `yes`/`no`, or the picked choice when `choices` is supplied, as the assistant content. Accepts `context`+`question` top-level fields, `CONTEXT:`/`QUESTION:` labels, or prior messages as context and the last user message as question |
 | `GET /v1/models` | Virtual alias + configured decider model |
 | `GET /v1/traces`, `/v1/traces/:id` | Recent traces / full trace with prompt and reasoning |
 | `GET /ui` | Live trace viewer |
-| `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no, with reasoning toggle |
+| `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no **or multiple choice (2–50 choices)**, with reasoning toggle and mode switch |
 | `GET /trading_demo.html` (alias `/trading-demo`) | 30s polling demo: latest 50 `$bitcoin` posts + “should I long bitcoin” yes/no |
 | `GET /trading_demo2.html` (alias `/trading-demo2`) | 60s polling demo: full public BTC snapshot → “should I short/long bitcoin” |
 | `GET /v1/feed/bitcoin` | Latest 50 `$bitcoin` posts (guest X timeline, 2-minute cache) |
@@ -97,7 +112,18 @@ curl -s localhost:8099/v1/chat/completions -H 'content-type: application/json' -
 # -> choices[0].message.content == "no"
 ```
 
-Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fallbacks` are rejected with HTTP 400. Unknown models return 404. If `SDM_API_KEYS` is set, `/v1/*` and `/ui` require `Authorization: Bearer <key>`; `/healthz` stays open.
+Multiple-choice example:
+
+```sh
+curl -s localhost:8099/v1/choose -H 'content-type: application/json' -d '{
+  "context": "The shipment arrived at 16:40; the warehouse closes at 18:00 on weekdays.",
+  "question": "What should happen to the shipment today?",
+  "choices": ["Send it out for delivery", "Hold until tomorrow morning", "Return to sender"]
+}'
+# -> {"mode":"choice","choice":"Send it out for delivery","index":0,"confidence":0.9,...}
+```
+
+Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fallbacks` are rejected with HTTP 400. Unknown models return 404. If `SDM_API_KEYS` is set, `/v1/*` and `/ui` require `Authorization: Bearer *** `/healthz` stays open.
 
 ### Configuration
 
@@ -134,8 +160,14 @@ Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fall
 npm run decide -- --context "The meeting is at 14:00 UTC. Priya is UTC+7." \
                   --question "Is the meeting at 21:00 her time?" --one-word
 # yes
+npm run choose -- --context "The meeting is at 14:00 UTC. Priya is UTC+7." \
+                  --question "When should Priya join?" \
+                  --choices "At 14:00 UTC|At 21:00 local|The next morning" --picked
+# At 21:00 local
 npm run models
 ```
+
+`choose` also accepts a JSON body on stdin or `--json-file` with `context`, `question` and a `choices` array. `--choices "a|b|c"` splits on `|`; choices containing `|` should use the JSON form.
 
 ## What it is not
 
@@ -193,16 +225,16 @@ Credentials live in `/root/workspace/Krapao_sdm_v1/.env` (mode 0600, gitignored)
 npm test
 ```
 
-63 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces, effort override), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout), `test/feed.test.ts` (timeline parser, filter/dedupe/sort, cache TTL, stale fallback, errors), `test/indicators.test.ts` (SMA/EMA/RSI/MACD/Bollinger/ATR/volatility) and `test/market.test.ts` (collection, cache, trimming, partial failures, stale cache) and `test/server.test.ts` (decide, route preview, chat compatibility, feeds, demos, auth, UI, model list).
+**81 tests** across `test/parse.test.ts` (strict binary parser, ambiguity, reasoning fallback, choice parser: JSON/labels/prose/conflicts/reasoning fallback), `test/router.test.ts` (single call, validation, traces, effort override, choice mode and 2–50 limits), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout), `test/feed.test.ts` (timeline parser, filter/dedupe/sort, cache TTL, stale fallback, errors), `test/indicators.test.ts` (SMA/EMA/RSI/MACD/Bollinger/ATR/volatility), `test/market.test.ts` (collection, cache, trimming, partial failures, stale cache) and `test/server.test.ts` (decide, choose, choice-mode validation, route preview, chat compatibility, feeds, demos, auth, UI, model list).
 
 ## Layout
 
 ```
 src/
   config.ts              environment → SdmConfig
-  prompt.ts              fixed Jev-style instruction + context/question builder
-  parse.ts               strict JSON / YES-NO parser
-  router.ts              one-dispatch DecisionRouter (preview + decide + trace)
+  prompt.ts              fixed Jev-style instructions + binary/choice prompt builders
+  parse.ts               strict JSON / YES-NO parser + choice parser
+  router.ts              one-dispatch DecisionRouter (preview + decide + choose + trace)
   server.ts              Hono HTTP API, OpenAI compatibility, trace UI
   runtime.ts             config + provider + router wiring
   feed.ts                $bitcoin X feed: guest GraphQL client, filter, cache
@@ -211,13 +243,13 @@ src/
   market.ts              public BTC trading-data collector + context builder
   providers/             OpenAI-compatible adapter, explicit mock
   trace.ts               in-memory ring + optional JSONL log
-  cli.ts                 serve / decide / route / models
-demo.html                two-input context + question demo
+  cli.ts                 serve / choose / decide / route / models
+demo.html                context + question demo with Yes/No ↔ Multiple choice switch
 trading_demo.html        30s $bitcoin feed + “should I long bitcoin” demo
 trading_demo2.html       60s full BTC market data + short/long demo
 eval/
   cases.json             48 labeled decisions (24 yes / 24 no)
   run.mjs                live Router evaluation → answers.jsonl, results.csv, summary.json
   results/mistral-nano-v1/  recorded live run
-test/                    63 tests
+test/                    81 tests
 ```

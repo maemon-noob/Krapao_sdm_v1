@@ -66,6 +66,25 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "choose") {
+    const { router } = createRuntime();
+    if (router.provider.name === "mock" && !has("allow-mock")) {
+      console.error(
+        "No SDM_BASE_URL (or CUSTOM_BASE_URL / NANO_BASE_URL) configured: refusing silent mock. " +
+          "Set credentials or pass --allow-mock.",
+      );
+      process.exit(2);
+    }
+    const input = await choiceInput();
+    const { result } = await router.choose(input);
+    if (has("picked")) {
+      console.log(result.choice);
+    } else {
+      console.log(JSON.stringify(result, null, 2));
+    }
+    return;
+  }
+
   if (command === "decide") {
     const { config, router } = createRuntime();
     if (router.provider.name === "mock" && !has("allow-mock")) {
@@ -92,16 +111,52 @@ Usage:
   krapao_sdm_v1 serve
   krapao_sdm_v1 models
   krapao_sdm_v1 route  --context "..." --question "..." | --json-file request.json
+  krapao_sdm_v1 choose --context "..." --question "..." --choices "a|b|c" [--picked]
   krapao_sdm_v1 decide --context "..." --question "..." [--one-word] [--verbose]
 
 Endpoints (serve):
   POST /v1/decide           {"context":"...","question":"..."} -> {"answer":"yes"|"no",...}
+  POST /v1/decide (choice)  {"context","question","choices":[...2..50]} -> {"choice":"...",...}
+  POST /v1/choose           {"context","question","choices":[...2..50]} -> {"choice":"...","index":N,...}
   POST /v1/route            preview the route with zero inference calls
   POST /v1/chat/completions OpenAI-compatible alias (model: krapao_sdm_v1)
   GET  /v1/traces[/:id]     decision traces with reasoning
   GET  /ui                  trace viewer
   GET  /healthz             liveness
 `);
+}
+
+async function choiceInput(): Promise<{ context: string; question: string; choices: string[] }> {
+  const choicesArg = arg("choices");
+  const question = arg("question");
+  if (choicesArg !== undefined && question !== undefined) {
+    const contextFile = arg("context-file");
+    const context = contextFile ? readFileSync(contextFile, "utf8") : (arg("context") ?? "");
+    return {
+      context,
+      question,
+      choices: choicesArg.split("|").map((s) => s.trim()).filter(Boolean),
+    };
+  }
+  const jsonFile = arg("json-file");
+  const raw = jsonFile ? readFileSync(jsonFile, "utf8") : await readStdin();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    console.error("Provide --question with --context and --choices \"a|b|c\", or JSON on stdin with context, question, choices.");
+    process.exit(2);
+  }
+  const obj = parsed as { context?: unknown; question?: unknown; choices?: unknown };
+  if (
+    typeof obj?.context !== "string" ||
+    typeof obj?.question !== "string" ||
+    !Array.isArray(obj?.choices)
+  ) {
+    console.error("JSON input must contain string fields context, question and an array choices");
+    process.exit(2);
+  }
+  return { context: obj.context, question: obj.question, choices: obj.choices as string[] };
 }
 
 async function decideInput(): Promise<{ context: string; question: string }> {

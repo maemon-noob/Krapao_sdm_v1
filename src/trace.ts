@@ -37,8 +37,10 @@ export class TraceStore {
       .map((t) => ({
         id: t.id,
         ts: t.ts,
+        mode: t.mode,
         question: t.input.question,
         answer: t.answer,
+        choice: t.choice?.text ?? null,
         confidence: t.confidence,
         model: t.route.model,
         provider: t.route.provider,
