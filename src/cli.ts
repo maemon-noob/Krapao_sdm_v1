@@ -31,8 +31,8 @@ async function main(): Promise<void> {
   const command = process.argv[2] ?? "help";
 
   if (command === "serve") {
-    const { config, router, feed } = createRuntime();
-    const app = createApp(router, { feed });
+    const { config, router, feed, market } = createRuntime();
+    const app = createApp(router, { feed, market });
     serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
       const host = config.host === "0.0.0.0" ? "127.0.0.1" : config.host;
       console.log(

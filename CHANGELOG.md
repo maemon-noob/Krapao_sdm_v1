@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 — 2026-12-27
+
+- Added `trading_demo2.html`: every 60s fetches a large public BTC trading-data snapshot, shows every data line used, and asks `should I short bitcoin` and `should I long bitcoin` on the same context (reasoning effort low).
+- Added `GET /v1/feed/btc-data` backed by `src/market.ts` + `src/indicators.ts`: multi-venue spot, 6 OHLCV timeframes with technical indicators and raw candles (context budget 120k chars), Binance futures funding/OI/positioning, Bybit/OKX/Deribit derivatives, Deribit options (DVOL, term structure, max pain), order books/trades, mempool.space on-chain stats, Fear & Greed, CoinGecko/Coinpaprika metrics. Failed sources become warnings; stale cache fallback; 60s TTL.
+- `/v1/decide` and `/v1/chat/completions` accept optional `reasoning_effort`; default behaviour unchanged.
+- Added 16 tests (63 total).
+- Bumped version to 1.2.0.
+
 ## 1.1.0 — 2026-12-27
 
 - Added `trading_demo.html`: polls every 30s, fetches the latest 50 `$bitcoin` posts, renders everything fetched, and asks Krapao SDM `should I long bitcoin` — showing the strict yes/no answer with confidence, latency and reasoning.

@@ -1,6 +1,6 @@
 {
   "name": "krapao_sdm_v1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Krapao SDM v1 — a Jev-style boolean decision router: context + question in, yes/no out, one dispatch.",
   "license": "MIT",
@@ -20,6 +20,7 @@
     ".env.example",
     "demo.html",
     "trading_demo.html",
+    "trading_demo2.html",
     "prototype.json",
     "eval/cases.json",
     "eval/run.mjs",

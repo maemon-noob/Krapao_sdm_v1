@@ -93,7 +93,10 @@ export class DecisionRouter {
     };
   }
 
-  async decide(input: DecisionInput): Promise<{ result: DecisionResult; trace: DecisionTrace }> {
+  async decide(
+    input: DecisionInput,
+    options: { reasoningEffort?: string } = {},
+  ): Promise<{ result: DecisionResult; trace: DecisionTrace }> {
     const preview = this.preview(input);
     const { context, question } = this.validate(input);
     const messages = buildMessages(context, question);
@@ -136,7 +139,7 @@ export class DecisionRouter {
         messages,
         temperature: this.config.temperature,
         maxTokens: this.config.maxTokens,
-        reasoningEffort: this.config.reasoningEffort,
+        reasoningEffort: options.reasoningEffort ?? this.config.reasoningEffort,
       });
     } catch (error) {
       const latencyMs = Math.round(performance.now() - started);

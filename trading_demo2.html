@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Krapao SDM v1 — BTC trading data · long / short</title>
+<style>
+  :root {
+    --bg: #0b0d0e;
+    --panel: #14181a;
+    --panel-2: #101416;
+    --line: #263033;
+    --ink: #e8f0ef;
+    --dim: #8fa2a0;
+    --mint: #35ffd5;
+    --red: #ff6b6b;
+    --amber: #ffc107;
+    --short: #ff9f43;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1100px 560px at 50% -12%, #12201f 0%, var(--bg) 62%);
+    color: var(--ink);
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 22px 16px 44px;
+  }
+  main { max-width: 1360px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 b { color: var(--mint); }
+  .sub { color: var(--dim); font-size: 12px; }
+  .pill {
+    margin-left: auto;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 10px;
+    color: var(--dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .pill.mock { color: var(--amber); border-color: rgba(255,193,7,.4); }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 14px;
+    margin-bottom: 14px;
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .bar b { color: var(--ink); font-weight: 600; }
+  .bar .spacer { flex: 1; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--mint); margin-right: 6px; vertical-align: middle; }
+  .dot.busy { background: var(--amber); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  button {
+    background: var(--mint);
+    color: #05221c;
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost {
+    background: none;
+    border: 1px solid var(--line);
+    color: var(--dim);
+    font-weight: 500;
+  }
+  button.ghost:hover { color: var(--ink); filter: none; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, .92fr);
+    grid-template-areas: "data decisions";
+    gap: 14px;
+    align-items: start;
+  }
+  .data-col { grid-area: data; display: grid; gap: 12px; min-width: 0; }
+  .decision-col { grid-area: decisions; position: sticky; top: 14px; display: grid; gap: 12px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .card.error { border-color: rgba(255,193,7,.45); }
+  .card-title { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .card-title b { color: var(--ink); letter-spacing: 0; text-transform: none; font-weight: 500; }
+  .card-title .right { margin-left: auto; font-size: 11px; letter-spacing: 0; text-transform: none; }
+  .card-title .right a { color: var(--mint); text-decoration: none; cursor: pointer; }
+  .card-title .right a:hover { text-decoration: underline; }
+
+  .question { color: var(--dim); font-size: 12px; margin: 0 0 2px; }
+  .question q { color: var(--ink); font-size: 15px; font-weight: 600; quotes: none; }
+  .answer {
+    font-size: 58px;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1.05;
+    margin: 4px 0 4px;
+  }
+  .answer.yes { color: var(--mint); }
+  .answer.no { color: var(--red); }
+  .answer.wait { color: var(--dim); font-size: 24px; font-weight: 600; letter-spacing: 0; }
+  .answer.error { color: var(--amber); font-size: 28px; }
+  .decision.short .answer.yes { color: var(--short); }
+  .meta { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--dim); font-size: 12px; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .ask-meta { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--dim); word-break: break-word; }
+  details { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 8px; }
+  summary { cursor: pointer; color: var(--dim); font-size: 12px; user-select: none; }
+  summary:hover { color: var(--ink); }
+  pre {
+    margin: 8px 0 0;
+    padding: 10px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--dim);
+    max-height: 300px;
+    overflow: auto;
+  }
+  .err-banner {
+    display: none;
+    margin-top: 9px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255,193,7,.08);
+    border: 1px solid rgba(255,193,7,.35);
+    color: var(--amber);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .err-banner.show { display: block; }
+
+  .sections { display: grid; gap: 8px; }
+  .section {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel-2);
+    padding: 0;
+  }
+  .section > summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: baseline;
+    padding: 9px 12px;
+    list-style: none;
+    color: var(--ink);
+  }
+  .section > summary::-webkit-details-marker { display: none; }
+  .section > summary::before { content: "▸"; color: var(--dim); }
+  .section[open] > summary::before { content: "▾"; }
+  .section .sec-title { font-weight: 600; }
+  .section .sec-meta { color: var(--dim); font-size: 11px; margin-left: auto; text-align: right; }
+  .section .sec-body { padding: 0 10px 10px; }
+  .section pre { max-height: 260px; margin-top: 2px; color: #c6d6d4; }
+  .empty { color: var(--dim); font-size: 12px; padding: 8px 0; }
+  .warn-list {
+    display: none;
+    margin-bottom: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: rgba(255,193,7,.07);
+    border: 1px solid rgba(255,193,7,.3);
+    color: var(--amber);
+    font-size: 11.5px;
+    white-space: pre-wrap;
+  }
+  .warn-list.show { display: block; }
+
+  @media (max-width: 980px) {
+    .grid { grid-template-columns: 1fr; grid-template-areas: "decisions" "data"; }
+    .decision-col { position: static; grid-template-columns: 1fr 1fr; }
+    .answer { font-size: 46px; }
+  }
+  @media (max-width: 640px) {
+    .decision-col { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Krapao <b>SDM</b> v1 · BTC data demo</h1>
+    <span class="sub">public BTC trading snapshot → “should I short bitcoin” / “should I long bitcoin” → yes / no</span>
+    <span class="pill" id="status">connecting…</span>
+  </header>
+
+  <div class="bar">
+    <span><span class="dot" id="phaseDot"></span><span id="phase">starting…</span></span>
+    <span>next refresh <b id="countdown">–</b></span>
+    <span>data <b id="dataStamp">–</b></span>
+    <span>context <b id="contextSize">–</b></span>
+    <span>sections <b id="sectionCount">0</b> · <b id="itemCount">0</b> lines</span>
+    <span class="spacer"></span>
+    <button type="button" id="refreshBtn">Refresh now</button>
+  </div>
+
+  <div class="grid">
+    <section class="data-col">
+      <div class="card">
+        <h2 class="card-title">Data used <b id="dataSummary"></b>
+          <span class="right"><a id="expandAll">expand all</a> · <a id="collapseAll">collapse all</a></span>
+        </h2>
+        <div class="warn-list" id="warnings"></div>
+        <div class="err-banner" id="dataError"></div>
+        <div class="sections" id="sections">
+          <div class="empty">Fetching public BTC trading data…</div>
+        </div>
+        <details id="contextDetails" style="margin-top:12px; border-top:1px solid var(--line);">
+          <summary id="contextSummary">Show exact context sent to the model</summary>
+          <pre id="contextPreview">(waiting for data)</pre>
+        </details>
+      </div>
+    </section>
+
+    <aside class="decision-col">
+      <section class="card decision short" id="shortCard">
+        <h2 class="card-title">Short signal</h2>
+        <p class="question">Question: <q id="shortQuestion">should I short bitcoin</q></p>
+        <div class="answer wait" id="shortAnswer">…</div>
+        <div class="meta" id="shortMeta"></div>
+        <div class="ask-meta" id="shortNote">Waiting for market data…</div>
+        <div class="err-banner" id="shortError"></div>
+        <details id="shortWhy" hidden>
+          <summary>Show model reasoning</summary>
+          <pre id="shortReasoning"></pre>
+        </details>
+      </section>
+
+      <section class="card decision long" id="longCard">
+        <h2 class="card-title">Long signal</h2>
+        <p class="question">Question: <q id="longQuestion">should I long bitcoin</q></p>
+        <div class="answer wait" id="longAnswer">…</div>
+        <div class="meta" id="longMeta"></div>
+        <div class="ask-meta" id="longNote">Waiting for market data…</div>
+        <div class="err-banner" id="longError"></div>
+        <details id="longWhy" hidden>
+          <summary>Show model reasoning</summary>
+          <pre id="longReasoning"></pre>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">How this works</h2>
+        <div class="meta" style="display:grid; gap:6px;">
+          <span>Every <b>60s</b> the page fetches <b>/v1/feed/btc-data</b>: spot prices across 8 venues, 6 Binance OHLCV timeframes (up to 500 bars each) with technical indicators, Binance/Bybit/OKX perpetual funding &amp; OI, long/short ratios, Deribit options (DVOL, term structure, max pain), order books &amp; trades, mempool.space on-chain stats, CoinGecko/Coinpaprika metrics and Fear &amp; Greed.</span>
+          <span>Both questions use the <b>same context</b>; the model returns only <b>yes</b> or <b>no</b> per question (reasoning effort <b>low</b>).</span>
+          <span>Market data is cached up to <b>60s</b> server-side; the page labels cached/stale data.</span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<script>
+const QUESTION_SHORT = "should I short bitcoin";
+const QUESTION_LONG = "should I long bitcoin";
+const POLL_MS = 60000;
+const REASONING_EFFORT = "low";
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const phaseEl = $("phase");
+const phaseDot = $("phaseDot");
+const countdownEl = $("countdown");
+const dataStampEl = $("dataStamp");
+const contextSizeEl = $("contextSize");
+const sectionCountEl = $("sectionCount");
+const itemCountEl = $("itemCount");
+const dataSummaryEl = $("dataSummary");
+const warningsEl = $("warnings");
+const dataErrorEl = $("dataError");
+const sectionsEl = $("sections");
+const contextDetails = $("contextDetails");
+const contextSummary = $("contextSummary");
+const contextPreview = $("contextPreview");
+const refreshBtn = $("refreshBtn");
+
+const cards = {
+  short: {
+    answer: $("shortAnswer"), meta: $("shortMeta"), note: $("shortNote"),
+    error: $("shortError"), why: $("shortWhy"), reasoning: $("shortReasoning"),
+    card: $("shortCard"), question: QUESTION_SHORT, id: null,
+  },
+  long: {
+    answer: $("longAnswer"), meta: $("longMeta"), note: $("longNote"),
+    error: $("longError"), why: $("longWhy"), reasoning: $("longReasoning"),
+    card: $("longCard"), question: QUESTION_LONG, id: null,
+  },
+};
+
+const openState = new Map();
+const scrollState = new Map();
+let market = null;
+let nextAt = 0;
+let running = false;
+let runSeq = 0;
+
+function fmtClock(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || "–");
+  return d.toLocaleTimeString([], { hour12: false });
+}
+
+function setPhase(text, busy) {
+  phaseEl.textContent = text;
+  phaseDot.className = "dot" + (busy ? " busy" : "");
+}
+
+function showError(el, message) {
+  if (!message) { el.classList.remove("show"); el.textContent = ""; return; }
+  el.textContent = message;
+  el.classList.add("show");
+}
+
+function metaItem(label, value) {
+  const span = document.createElement("span");
+  const b = document.createElement("b");
+  b.textContent = value;
+  span.append(document.createTextNode(label + " "), b);
+  return span;
+}
+
+function renderSections(sections) {
+  for (const el of sectionsEl.querySelectorAll("details.section")) {
+    const pre = el.querySelector("pre");
+    if (pre) scrollState.set(el.dataset.id, pre.scrollTop);
+  }
+  sectionsEl.replaceChildren();
+  if (!sections.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No sections returned.";
+    sectionsEl.append(empty);
+    return;
+  }
+  for (const s of sections) {
+    const details = document.createElement("details");
+    details.className = "section";
+    details.dataset.id = s.id;
+    if (!openState.has(s.id)) openState.set(s.id, s.kind !== "series");
+    details.open = openState.get(s.id);
+
+    const summary = document.createElement("summary");
+    const title = document.createElement("span");
+    title.className = "sec-title";
+    title.textContent = s.title;
+    const meta = document.createElement("span");
+    meta.className = "sec-meta";
+    meta.textContent = `${s.kind === "series" ? "series" : "facts"} · ${s.items.length} lines · ${s.source}`;
+    summary.append(title, meta);
+
+    const body = document.createElement("div");
+    body.className = "sec-body";
+    const pre = document.createElement("pre");
+    pre.textContent = s.items.map((line) => "- " + line).join("\n");
+    pre.scrollTop = scrollState.get(s.id) || 0;
+    body.append(pre);
+
+    details.append(summary, body);
+    details.addEventListener("toggle", () => {
+      openState.set(s.id, details.open);
+      if (details.open) requestAnimationFrame(() => { pre.scrollTop = scrollState.get(s.id) || 0; });
+    });
+    sectionsEl.append(details);
+  }
+}
+
+function renderData(payload) {
+  const sections = Array.isArray(payload.sections) ? payload.sections : [];
+  const context = String(payload.context || "");
+  dataStampEl.textContent = fmtClock(payload.fetchedAt) + (payload.stale ? " (stale)" : payload.cached ? " (cached)" : "");
+  contextSizeEl.textContent = `${Number(payload.contextChars || context.length).toLocaleString()} chars · ~${Number(payload.estTokens || 0).toLocaleString()} est tokens`;
+  sectionCountEl.textContent = String(payload.sectionCount ?? sections.length);
+  itemCountEl.textContent = String(payload.itemCount ?? sections.reduce((a, s) => a + s.items.length, 0));
+  dataSummaryEl.textContent = `· ${sections.length} sections · ${sections.reduce((a, s) => a + s.items.length, 0)} data lines`;
+
+  if (Array.isArray(payload.warnings) && payload.warnings.length) {
+    warningsEl.textContent = "Source warnings:\n" + payload.warnings.join("\n");
+    warningsEl.classList.add("show");
+  } else {
+    warningsEl.classList.remove("show");
+    warningsEl.textContent = "";
+  }
+
+  renderSections(sections);
+  contextSummary.textContent = `Show exact context sent to the model (${context.length.toLocaleString()} chars)`;
+  contextPreview.textContent = context;
+}
+
+function resetDecision(key) {
+  const c = cards[key];
+  c.answer.textContent = "…";
+  c.answer.className = "answer wait";
+  c.meta.replaceChildren();
+  c.note.textContent = `asking “${c.question}” …`;
+  c.error.classList.remove("show");
+  c.error.textContent = "";
+  c.card.classList.remove("error");
+  c.why.hidden = true;
+  c.reasoning.textContent = "";
+}
+
+function renderDecision(key, data, context) {
+  const c = cards[key];
+  c.answer.textContent = String(data.answer || "").toUpperCase();
+  c.answer.className = "answer " + (data.answer === "yes" ? "yes" : "no");
+  c.meta.replaceChildren();
+  c.meta.append(metaItem("model", data.model || "–"));
+  c.meta.append(metaItem("confidence", data.confidence == null ? "n/a" : Math.round(data.confidence * 100) + "%"));
+  c.meta.append(metaItem("latency", (data.latencyMs ?? 0) + " ms"));
+  c.meta.append(metaItem("decided", new Date().toLocaleTimeString([], { hour12: false })));
+  c.note.textContent = `question “${c.question}” · same context (${context.length.toLocaleString()} chars) · effort ${REASONING_EFFORT}`;
+  c.error.classList.remove("show");
+  c.card.classList.remove("error");
+  c.id = data.id || null;
+}
+
+function showDecisionError(key, message) {
+  const c = cards[key];
+  c.answer.textContent = "ERROR";
+  c.answer.className = "answer error";
+  c.card.classList.add("error");
+  showError(c.error, message || "decision request failed");
+}
+
+async function loadReasoning(key, id, seq) {
+  try {
+    const res = await fetch("/v1/traces/" + encodeURIComponent(id));
+    if (!res.ok || seq !== runSeq) return;
+    const trace = await res.json();
+    const c = cards[key];
+    const reasoning = trace?.raw?.reasoning || "";
+    const raw = trace?.raw?.content || "";
+    c.reasoning.textContent = (reasoning ? "REASONING\n" + reasoning : "REASONING\n(none stored)") + "\n\nRAW REPLY\n" + (raw || "(empty)");
+    c.why.hidden = false;
+  } catch { /* reasoning is optional */ }
+}
+
+async function pollOnce() {
+  const seq = ++runSeq;
+  setPhase("fetching public BTC trading data…", true);
+  showError(dataErrorEl, "");
+
+  let payload;
+  try {
+    const res = await fetch("/v1/feed/btc-data", { cache: "no-store" });
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON */ }
+    if (!res.ok) throw new Error(data?.error?.message || ("data request failed (HTTP " + res.status + ")"));
+    payload = data;
+  } catch (error) {
+    showError(dataErrorEl, error?.message || "market data request failed");
+    setPhase("market data unavailable — retrying in 60s", false);
+    return;
+  }
+  if (seq !== runSeq) return;
+  market = payload;
+  renderData(payload);
+
+  const context = String(payload.context || "");
+  if (!context.trim()) {
+    showError(dataErrorEl, "Market context is empty.");
+    setPhase("waiting for market data…", false);
+    return;
+  }
+
+  resetDecision("short");
+  resetDecision("long");
+  setPhase("asking short + long on the same context…", true);
+
+  const ask = (question) =>
+    fetch("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context, question, reasoning_effort: REASONING_EFFORT }),
+    }).then(async (res) => {
+      let data = null;
+      try { data = await res.json(); } catch { /* non-JSON */ }
+      if (!res.ok) throw new Error(data?.error?.message || ("decision failed (HTTP " + res.status + ")"));
+      return data;
+    });
+
+  const [shortRes, longRes] = await Promise.allSettled([ask(QUESTION_SHORT), ask(QUESTION_LONG)]);
+  if (seq !== runSeq) return;
+
+  if (shortRes.status === "fulfilled") {
+    renderDecision("short", shortRes.value, context);
+    if (shortRes.value.id) loadReasoning("short", shortRes.value.id, seq);
+  } else {
+    showDecisionError("short", shortRes.reason?.message || "short decision failed");
+  }
+  if (longRes.status === "fulfilled") {
+    renderDecision("long", longRes.value, context);
+    if (longRes.value.id) loadReasoning("long", longRes.value.id, seq);
+  } else {
+    showDecisionError("long", longRes.reason?.message || "long decision failed");
+  }
+  setPhase("idle", false);
+}
+
+async function loop() {
+  if (running) return;
+  running = true;
+  refreshBtn.disabled = true;
+  try {
+    await pollOnce();
+  } finally {
+    running = false;
+    refreshBtn.disabled = false;
+    nextAt = Date.now() + POLL_MS;
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const res = await fetch("/healthz");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const h = await res.json();
+    statusEl.textContent = h.model + " · " + h.provider;
+    statusEl.classList.toggle("mock", Boolean(h.mock));
+    if (h.mock) statusEl.textContent += " · mock";
+  } catch {
+    statusEl.textContent = "offline";
+    statusEl.classList.add("mock");
+  }
+}
+
+$("expandAll").addEventListener("click", (e) => {
+  e.preventDefault();
+  if (!market) return;
+  for (const s of market.sections || []) openState.set(s.id, true);
+  renderSections(market.sections || []);
+});
+$("collapseAll").addEventListener("click", (e) => {
+  e.preventDefault();
+  if (!market) return;
+  for (const s of market.sections || []) openState.set(s.id, false);
+  renderSections(market.sections || []);
+});
+refreshBtn.addEventListener("click", () => { if (!running) loop(); });
+
+setInterval(() => {
+  if (running) { countdownEl.textContent = "…"; return; }
+  const remaining = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
+  countdownEl.textContent = remaining + "s";
+  if (Date.now() >= nextAt) loop();
+}, 250);
+
+refreshStatus();
+loop();
+</script>
+</body>
+</html>

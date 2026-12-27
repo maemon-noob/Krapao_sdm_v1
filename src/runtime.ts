@@ -4,12 +4,14 @@ import { TraceStore } from "./trace.js";
 import { MockProvider } from "./providers/mock.js";
 import { OpenAICompatibleAdapter } from "./providers/openai-compatible.js";
 import { TwitterFeed } from "./feed.js";
+import { BtcMarketData } from "./market.js";
 import type { ProviderAdapter } from "./types.js";
 
 export interface Runtime {
   config: SdmConfig;
   router: DecisionRouter;
   feed: TwitterFeed;
+  market: BtcMarketData;
 }
 
 export function createRuntime(env: NodeJS.ProcessEnv = process.env, providerOverride?: ProviderAdapter): Runtime {
@@ -36,5 +38,10 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env, providerOver
     ttlMs: config.feedTtlMs,
     timeoutMs: config.feedTimeoutMs,
   });
-  return { config, router, feed };
+  const market = new BtcMarketData({
+    ttlMs: config.marketTtlMs,
+    maxContextChars: config.marketMaxContextChars,
+    timeoutMs: config.marketTimeoutMs,
+  });
+  return { config, router, feed, market };
 }

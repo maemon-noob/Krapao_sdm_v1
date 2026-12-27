@@ -29,6 +29,9 @@ export interface SdmConfig {
   feedTtlMs: number;
   feedLimit: number;
   feedTimeoutMs: number;
+  marketTtlMs: number;
+  marketMaxContextChars: number;
+  marketTimeoutMs: number;
 }
 
 export const DEFAULT_FEED_ACCOUNTS = [
@@ -88,6 +91,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SdmConfig {
     feedTtlMs: Math.max(0, Math.trunc(num(env.SDM_FEED_TTL_MS, 120_000))),
     feedLimit: Math.max(1, Math.trunc(num(env.SDM_FEED_LIMIT, 50))),
     feedTimeoutMs: Math.max(1, Math.trunc(num(env.SDM_FEED_TIMEOUT_MS, 20_000))),
+    marketTtlMs: Math.max(0, Math.trunc(num(env.SDM_MARKET_TTL_MS, 60_000))),
+    marketMaxContextChars: Math.max(10_000, Math.trunc(num(env.SDM_MARKET_MAX_CONTEXT_CHARS, 120_000))),
+    marketTimeoutMs: Math.max(1, Math.trunc(num(env.SDM_MARKET_TIMEOUT_MS, 15_000))),
   };
 }
 

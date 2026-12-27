@@ -10,6 +10,7 @@ import { ProviderError } from "./providers/openai-compatible.js";
 import { VERSION } from "./version.js";
 import type { ChatMessage, DecisionInput } from "./types.js";
 import { FeedError, type TwitterFeed } from "./feed.js";
+import { MarketError, type BtcMarketData } from "./market.js";
 
 export const ALIASES = [
   "krapao_sdm_v1",
@@ -21,12 +22,15 @@ export const ALIASES = [
 
 const DEMO_FILE = fileURLToPath(new URL("../demo.html", import.meta.url));
 const TRADING_DEMO_FILE = fileURLToPath(new URL("../trading_demo.html", import.meta.url));
+const TRADING_DEMO2_FILE = fileURLToPath(new URL("../trading_demo2.html", import.meta.url));
 const PUBLIC_PATHS = new Set([
   "/healthz",
   "/demo",
   "/demo.html",
   "/trading_demo.html",
   "/trading-demo",
+  "/trading_demo2.html",
+  "/trading-demo2",
 ]);
 
 interface ChatCompletionBody {
@@ -40,6 +44,15 @@ interface ChatCompletionBody {
   fallbacks?: unknown;
   context?: unknown;
   question?: unknown;
+  reasoning_effort?: unknown;
+}
+
+const EFFORTS = new Set(["minimal", "low", "medium", "high", "max"]);
+
+function effortFrom(value: unknown): string | undefined | null {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !EFFORTS.has(value)) return null;
+  return value;
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -114,10 +127,14 @@ function stripTrailingInstruction(question: string): string {
     .trim();
 }
 
-export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed } = {}): Hono {
+export function createApp(
+  router: DecisionRouter,
+  options: { feed?: TwitterFeed; market?: BtcMarketData } = {},
+): Hono {
   const app = new Hono();
   const config = router.config;
   const feed = options.feed;
+  const market = options.market;
 
   app.use("*", async (c, next) => {
     const path = c.req.path;
@@ -184,12 +201,19 @@ export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed 
     } catch {
       return c.json(errorBody("invalid_json", "request body must be JSON"), 400);
     }
-    const input = body as Partial<DecisionInput>;
+    const input = body as Partial<DecisionInput> & { reasoning_effort?: unknown };
+    const effort = effortFrom(input?.reasoning_effort);
+    if (effort === null) {
+      return c.json(errorBody("invalid_input", "reasoning_effort must be one of minimal, low, medium, high, max"), 400);
+    }
     try {
-      const { result } = await router.decide({
-        context: input?.context as string,
-        question: input?.question as string,
-      });
+      const { result } = await router.decide(
+        {
+          context: input?.context as string,
+          question: input?.question as string,
+        },
+        { reasoningEffort: effort },
+      );
       return c.json(result);
     } catch (error) {
       return mapError(c, error);
@@ -237,7 +261,11 @@ export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed 
     }
 
     try {
-      const { result } = await router.decide(input);
+      const effort = effortFrom(body.reasoning_effort);
+      if (effort === null) {
+        return chatError(c, 400, "invalid_request", "reasoning_effort must be one of minimal, low, medium, high, max");
+      }
+      const { result } = await router.decide(input, { reasoningEffort: effort });
       return c.json({
         id: `chatcmpl-${result.id.replace(/^sdm-/, "")}`,
         object: "chat.completion",
@@ -280,6 +308,18 @@ export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed 
     }
   });
 
+  app.get("/v1/feed/btc-data", async (c) => {
+    if (!market) return c.json(errorBody("market_unavailable", "market data collector is not configured"), 503);
+    try {
+      return c.json(await market.get());
+    } catch (error) {
+      if (error instanceof MarketError) {
+        return c.json(errorBody(error.code, error.message), error.status as 503);
+      }
+      throw error;
+    }
+  });
+
   app.get("/v1/traces", (c) => {
     const limit = Number(c.req.query("limit") ?? 50);
     return c.json({
@@ -315,6 +355,16 @@ export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed 
   });
 
   app.get("/trading-demo", (c) => c.redirect("/trading_demo.html"));
+
+  app.get("/trading_demo2.html", (c) => {
+    try {
+      return c.html(readFileSync(TRADING_DEMO2_FILE, "utf8"));
+    } catch {
+      return c.json(errorBody("not_found", "trading_demo2.html is missing"), 404);
+    }
+  });
+
+  app.get("/trading-demo2", (c) => c.redirect("/trading_demo2.html"));
 
   app.notFound((c) => c.json(errorBody("not_found", "route not found"), 404));
 

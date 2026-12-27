@@ -83,6 +83,27 @@ describe("DecisionRouter", () => {
     expect(trace.input.contextChars).toBe(3);
   });
 
+  it("passes a per-request reasoning effort override to the provider", async () => {
+    let seen: string | undefined;
+    const provider: ProviderAdapter = {
+      name: "custom",
+      isConfigured: () => true,
+      chat: async (params) => {
+        seen = params.reasoningEffort;
+        return { text: "YES", usage: { in: 10, out: 2 }, finishReason: "stop", raw: {} };
+      },
+    };
+    const router = new DecisionRouter(
+      loadConfig({ SDM_FORCE_MOCK: "0", SDM_REASONING_EFFORT: "max" }),
+      provider,
+      new TraceStore(10),
+    );
+    await router.decide({ context: "ctx", question: "Is it true?" }, { reasoningEffort: "low" });
+    expect(seen).toBe("low");
+    await router.decide({ context: "ctx", question: "Is it true?" });
+    expect(seen).toBe("max");
+  });
+
   it("decision errors carry status 502", async () => {
     const router = makeRouter("maybe");
     try {

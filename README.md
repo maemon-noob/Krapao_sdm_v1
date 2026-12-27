@@ -71,7 +71,7 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /v1/decide` | `{"context","question"}` → `{"id","answer":"yes"\|"no","confidence","model","provider","latencyMs","usage","costUsd"}` |
+| `POST /v1/decide` | `{"context","question","reasoning_effort"?}` → `{"id","answer":"yes"\|"no","confidence","model","provider","latencyMs","usage","costUsd"}` |
 | `POST /v1/route` | Route preview, **zero** inference calls |
 | `POST /v1/chat/completions` | OpenAI-compatible alias (`model: krapao_sdm_v1`). Returns `yes`/`no` as the assistant content. Accepts `context`+`question` top-level fields, `CONTEXT:`/`QUESTION:` labels, or prior messages as context and the last user message as question |
 | `GET /v1/models` | Virtual alias + configured decider model |
@@ -79,7 +79,9 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 | `GET /ui` | Live trace viewer |
 | `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no, with reasoning toggle |
 | `GET /trading_demo.html` (alias `/trading-demo`) | 30s polling demo: latest 50 `$bitcoin` posts + “should I long bitcoin” yes/no |
+| `GET /trading_demo2.html` (alias `/trading-demo2`) | 60s polling demo: full public BTC snapshot → “should I short/long bitcoin” |
 | `GET /v1/feed/bitcoin` | Latest 50 `$bitcoin` posts (guest X timeline, 2-minute cache) |
+| `GET /v1/feed/btc-data` | Large public BTC trading-data snapshot + assembled context (60s cache) |
 | `GET /healthz` | Liveness, model, provider, mock flag, trace count |
 
 OpenAI-compatible example:
@@ -121,6 +123,9 @@ Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fall
 | `SDM_FEED_TTL_MS` | `120000` | Server-side feed cache TTL |
 | `SDM_FEED_LIMIT` | `50` | Feed posts returned |
 | `SDM_FEED_TIMEOUT_MS` | `20000` | Per-request timeout for X feed calls |
+| `SDM_MARKET_TTL_MS` | `60000` | Server-side BTC market-data cache TTL |
+| `SDM_MARKET_MAX_CONTEXT_CHARS` | `120000` | Context character budget; candle series are trimmed to fit |
+| `SDM_MARKET_TIMEOUT_MS` | `15000` | Per-request timeout for market-data sources |
 | `SDM_FORCE_MOCK` | `0` | Force the explicit offline mock |
 
 ### CLI
@@ -151,6 +156,23 @@ npm run models
 
 The feed is built from active Bitcoin-focused X accounts (`BitcoinMagazine`, `BitcoinNewsCom`, `BitcoinArchive`, `Strategy`, `BitcoinCom`) through X's public web GraphQL endpoints with a guest token: retweets and non-bitcoin posts are filtered, duplicates removed and the newest 50 sorted by time. X's search endpoint requires a signed-in account, so this is an account-timeline feed, not a cashtag search. Results are cached server-side for **120 s** to stay within guest rate limits; the page still fetches every 30 s and labels cached/stale data.
 
+## Trading demo 2
+
+`trading_demo2.html` (served at `/trading_demo2.html`) refreshes every **60 seconds**:
+
+1. `GET /v1/feed/btc-data` — one large key-free public BTC snapshot: **19 sections, ~1,822 data lines, ~119k characters (~30k est. tokens)**.
+   - **Spot:** Binance, Coinbase, Kraken, Bitstamp, Gemini, OKX, KuCoin, Coinpaprika + cross-venue spread.
+   - **Technicals + OHLCV:** Binance spot `1d`/`4h`/`1h`/`15m`/`5m` and USDT-M perp `1h` klines (500 bars fetched per timeframe, in-progress candle dropped), with SMA/EMA, RSI14, MACD, Bollinger, ATR, realized volatility, returns, ranges and volume stats; raw rows included up to the context budget (currently 430 daily, 400 4h, 350 1h, 200 15m, 96 5m, 250 perp 1h).
+   - **Binance futures:** mark/index/basis, funding rate + 50-print history, open interest + 15m history, global/top long-short account ratios, taker buy/sell ratio, 24h stats.
+   - **Other derivatives:** Bybit (ticker, OI history, funding), OKX (funding, OI, swap ticker), Deribit index.
+   - **Deribit options:** DVOL 14-day history, OI by expiry, put/call ratios, OI-weighted IV, max-pain strikes, top strikes, nearest-expiry ATM IV.
+   - **Order books & trades:** Binance 100-level and Kraken 50-level depth, ±0.5/1/2% depth and imbalance, last 50 Binance trades.
+   - **On-chain (mempool.space):** fees, mempool backlog, hashrate, difficulty adjustment, last 15 blocks.
+   - **Sentiment/stats:** Fear & Greed 30 days, CoinGecko market + global stats, Coinpaprika momentum.
+2. Sends the **same context** to two decisions: **`should I short bitcoin`** and **`should I long bitcoin`** (`reasoning_effort: "low"`), and shows both answers with confidence, latency, reasoning, every data line, and the exact context sent.
+
+Live check on 2026-12-27: feed 119,193 chars / 1,822 lines / 19 sections, no source warnings; each decision consumed 66,527 input tokens; pair wall time 23–35 s (SHORT and LONG both `no`); `$0` cost. The 60s refresh leaves room for the pair; when a poll is in flight the countdown shows `…`.
+
 ## Deployed instance
 
 This machine runs `krapao-sdm.service` (systemd, enabled at boot) from `/root/workspace/Krapao_sdm_v1`:
@@ -159,6 +181,7 @@ This machine runs `krapao-sdm.service` (systemd, enabled at boot) from `/root/wo
 systemctl status krapao-sdm
 # demo:          http://<host>:8099/demo.html
 # trading demo:  http://<host>:8099/trading_demo.html
+# trading demo2: http://<host>:8099/trading_demo2.html
 # traces:        http://<host>:8099/ui
 ```
 
@@ -170,7 +193,7 @@ Credentials live in `/root/workspace/Krapao_sdm_v1/.env` (mode 0600, gitignored)
 npm test
 ```
 
-47 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout), `test/feed.test.ts` (timeline parser, filter/dedupe/sort, cache TTL, stale fallback, errors) and `test/server.test.ts` (decide, route preview, chat compatibility, feed, demos, auth, UI, model list).
+63 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces, effort override), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout), `test/feed.test.ts` (timeline parser, filter/dedupe/sort, cache TTL, stale fallback, errors), `test/indicators.test.ts` (SMA/EMA/RSI/MACD/Bollinger/ATR/volatility) and `test/market.test.ts` (collection, cache, trimming, partial failures, stale cache) and `test/server.test.ts` (decide, route preview, chat compatibility, feeds, demos, auth, UI, model list).
 
 ## Layout
 
@@ -184,14 +207,17 @@ src/
   runtime.ts             config + provider + router wiring
   feed.ts                $bitcoin X feed: guest GraphQL client, filter, cache
   xfeatures.ts           X web GraphQL feature flags and query IDs
+  indicators.ts          SMA/EMA/RSI/MACD/Bollinger/ATR/volatility helpers
+  market.ts              public BTC trading-data collector + context builder
   providers/             OpenAI-compatible adapter, explicit mock
   trace.ts               in-memory ring + optional JSONL log
   cli.ts                 serve / decide / route / models
 demo.html                two-input context + question demo
 trading_demo.html        30s $bitcoin feed + “should I long bitcoin” demo
+trading_demo2.html       60s full BTC market data + short/long demo
 eval/
   cases.json             48 labeled decisions (24 yes / 24 no)
   run.mjs                live Router evaluation → answers.jsonl, results.csv, summary.json
   results/mistral-nano-v1/  recorded live run
-test/                    47 tests
+test/                    63 tests
 ```

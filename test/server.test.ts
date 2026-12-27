@@ -3,6 +3,7 @@ import { createApp, splitContextAndQuestion } from "../src/server.js";
 import { createRuntime } from "../src/runtime.js";
 import { MockProvider } from "../src/providers/mock.js";
 import type { TwitterFeed } from "../src/feed.js";
+import type { BtcMarketData } from "../src/market.js";
 
 function appWith(env: NodeJS.ProcessEnv = {}) {
   const runtime = createRuntime({ SDM_FORCE_MOCK: "1", ...env });
@@ -219,6 +220,63 @@ describe("HTTP API", () => {
     const res = await app.request("/v1/feed/bitcoin");
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("feed_unavailable");
+  });
+
+  it("serves the btc market-data feed endpoint", async () => {
+    const { runtime } = appWith();
+    const payload = {
+      fetchedAt: "2026-12-27T16:00:00.000Z",
+      source: "public-btc-market-data" as const,
+      cached: false,
+      context: "BTC TRADING DATA SNAPSHOT\n\n## Spot\n- Binance last $50,000",
+      contextChars: 64,
+      estTokens: 16,
+      sections: [{ id: "spot", title: "Spot market", source: "test", kind: "facts" as const, items: ["Binance last $50,000"] }],
+      sectionCount: 1,
+      itemCount: 1,
+    };
+    const fakeMarket = { get: async () => payload } as unknown as BtcMarketData;
+    const app = createApp(runtime.router, { market: fakeMarket });
+    const res = await app.request("/v1/feed/btc-data");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { source: string; context: string; sectionCount: number };
+    expect(body.source).toBe("public-btc-market-data");
+    expect(body.context).toContain("BTC TRADING DATA SNAPSHOT");
+    expect(body.sectionCount).toBe(1);
+  });
+
+  it("returns 503 for the btc market-data feed when not configured", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/feed/btc-data");
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("market_unavailable");
+  });
+
+  it("serves trading_demo2.html with both questions", async () => {
+    const { app } = appWith();
+    const res = await app.request("/trading_demo2.html");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("should I short bitcoin");
+    expect(html).toContain("should I long bitcoin");
+    expect(html).toContain("/v1/feed/btc-data");
+    expect(html).toContain("POLL_MS = 60000");
+    expect(html).toContain('id="sections"');
+    const redirect = await app.request("/trading-demo2");
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe("/trading_demo2.html");
+  });
+
+  it("validates reasoning_effort on /v1/decide", async () => {
+    const { app } = appWith();
+    const call = (effort: unknown) =>
+      app.request("/v1/decide", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ context: "c", question: "q?", reasoning_effort: effort }),
+      });
+    expect((await call("low")).status).toBe(200);
+    expect((await call("ultra")).status).toBe(400);
   });
 
   it("exposes a mock indicator on /healthz", async () => {
