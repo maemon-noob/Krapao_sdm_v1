@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Krapao SDM v1 — BTC trading data · long / short</title>
+<title>Krapao SDM v1 — BTC trading data · multiple choice</title>
 <style>
   :root {
     --bg: #0b0d0e;
@@ -104,6 +104,27 @@
   .card-title .right a { color: var(--mint); text-decoration: none; cursor: pointer; }
   .card-title .right a:hover { text-decoration: underline; }
 
+  .controls { display: grid; gap: 10px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .controls label { display: grid; gap: 5px; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .controls .counter { letter-spacing: 0; text-transform: none; font-size: 11px; font-weight: 400; }
+  .controls input[type="text"], .controls textarea {
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 10px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.45;
+    outline: none;
+    resize: vertical;
+  }
+  .controls textarea { min-height: 112px; }
+  .controls input[type="text"]:focus, .controls textarea:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(53,255,213,.14); }
+  .controls .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .controls .hint { color: var(--dim); font-size: 11px; }
+
   .question { color: var(--dim); font-size: 12px; margin: 0 0 2px; }
   .question q { color: var(--ink); font-size: 15px; font-weight: 600; quotes: none; }
   .answer {
@@ -113,11 +134,9 @@
     line-height: 1.05;
     margin: 4px 0 4px;
   }
-  .answer.yes { color: var(--mint); }
-  .answer.no { color: var(--red); }
+  .answer.choice { font-size: 30px; line-height: 1.25; letter-spacing: 0; color: var(--mint); word-break: break-word; }
   .answer.wait { color: var(--dim); font-size: 24px; font-weight: 600; letter-spacing: 0; }
   .answer.error { color: var(--amber); font-size: 28px; }
-  .decision.short .answer.yes { color: var(--short); }
   .meta { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--dim); font-size: 12px; }
   .meta b { color: var(--ink); font-weight: 600; }
   .ask-meta { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--dim); word-break: break-word; }
@@ -191,11 +210,9 @@
 
   @media (max-width: 980px) {
     .grid { grid-template-columns: 1fr; grid-template-areas: "decisions" "data"; }
-    .decision-col { position: static; grid-template-columns: 1fr 1fr; }
+    .decision-col { position: static; }
     .answer { font-size: 46px; }
-  }
-  @media (max-width: 640px) {
-    .decision-col { grid-template-columns: 1fr; }
+    .answer.choice { font-size: 26px; }
   }
 </style>
 </head>
@@ -203,7 +220,7 @@
 <main>
   <header>
     <h1>Krapao <b>SDM</b> v1 · BTC data demo</h1>
-    <span class="sub">public BTC trading snapshot → “should I short bitcoin” / “should I long bitcoin” → yes / no</span>
+    <span class="sub">public BTC trading snapshot → multiple choice → one pick</span>
     <span class="pill" id="status">connecting…</span>
   </header>
 
@@ -236,29 +253,34 @@
     </section>
 
     <aside class="decision-col">
-      <section class="card decision short" id="shortCard">
-        <h2 class="card-title">Short signal</h2>
-        <p class="question">Question: <q id="shortQuestion">should I short bitcoin</q></p>
-        <div class="answer wait" id="shortAnswer">…</div>
-        <div class="meta" id="shortMeta"></div>
-        <div class="ask-meta" id="shortNote">Waiting for market data…</div>
-        <div class="err-banner" id="shortError"></div>
-        <details id="shortWhy" hidden>
-          <summary>Show model reasoning</summary>
-          <pre id="shortReasoning"></pre>
-        </details>
-      </section>
+      <section class="card decision" id="choiceCard">
+        <h2 class="card-title">Multiple-choice decision</h2>
 
-      <section class="card decision long" id="longCard">
-        <h2 class="card-title">Long signal</h2>
-        <p class="question">Question: <q id="longQuestion">should I long bitcoin</q></p>
-        <div class="answer wait" id="longAnswer">…</div>
-        <div class="meta" id="longMeta"></div>
-        <div class="ask-meta" id="longNote">Waiting for market data…</div>
-        <div class="err-banner" id="longError"></div>
-        <details id="longWhy" hidden>
+        <div class="controls">
+          <label for="question">Question
+            <input id="question" type="text" value="Which stance fits this data best?" />
+          </label>
+          <label for="choices">Choices — one per line (2–50, max 500 chars each)
+            <span class="counter" id="choicesCount">4 / 50</span>
+            <textarea id="choices" rows="6">Long bitcoin now
+Wait for confirmation
+Short bitcoin
+Stay flat</textarea>
+          </label>
+          <div class="row">
+            <button type="button" id="askNow">Ask now</button>
+            <span class="hint" id="controlsHint">Edits apply on the next 60s refresh.</span>
+          </div>
+        </div>
+
+        <p class="question">Question: <q id="askedQuestion">…</q></p>
+        <div class="answer wait" id="choiceAnswer">…</div>
+        <div class="meta" id="choiceMeta"></div>
+        <div class="ask-meta" id="choiceNote">Waiting for market data…</div>
+        <div class="err-banner" id="choiceError"></div>
+        <details id="choiceWhy" hidden>
           <summary>Show model reasoning</summary>
-          <pre id="longReasoning"></pre>
+          <pre id="choiceReasoning"></pre>
         </details>
       </section>
 
@@ -266,8 +288,8 @@
         <h2 class="card-title">How this works</h2>
         <div class="meta" style="display:grid; gap:6px;">
           <span>Every <b>60s</b> the page fetches <b>/v1/feed/btc-data</b>: spot prices across 8 venues, 6 Binance OHLCV timeframes (up to 500 bars each) with technical indicators, Binance/Bybit/OKX perpetual funding &amp; OI, long/short ratios, Deribit options (DVOL, term structure, max pain), order books &amp; trades, mempool.space on-chain stats, CoinGecko/Coinpaprika metrics and Fear &amp; Greed.</span>
-          <span>Both questions use the <b>same context</b>; the model returns only <b>yes</b> or <b>no</b> per question (reasoning effort <b>low</b>).</span>
-          <span>Market data is cached up to <b>60s</b> server-side; the page labels cached/stale data.</span>
+          <span>The same snapshot is sent to <b>POST /v1/choose</b> with your question and your own choices (2–50). The model picks exactly <b>one</b> supplied choice (reasoning effort <b>low</b>).</span>
+          <span>Choice edits apply on the next refresh, or press <b>Ask now</b>. Market data is cached up to <b>60s</b> server-side; the page labels cached/stale data.</span>
         </div>
       </section>
     </aside>
@@ -275,10 +297,10 @@
 </main>
 
 <script>
-const QUESTION_SHORT = "should I short bitcoin";
-const QUESTION_LONG = "should I long bitcoin";
 const POLL_MS = 60000;
 const REASONING_EFFORT = "low";
+const MAX_CHOICES = 50;
+const MAX_CHOICE_CHARS = 500;
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
@@ -298,18 +320,18 @@ const contextSummary = $("contextSummary");
 const contextPreview = $("contextPreview");
 const refreshBtn = $("refreshBtn");
 
-const cards = {
-  short: {
-    answer: $("shortAnswer"), meta: $("shortMeta"), note: $("shortNote"),
-    error: $("shortError"), why: $("shortWhy"), reasoning: $("shortReasoning"),
-    card: $("shortCard"), question: QUESTION_SHORT, id: null,
-  },
-  long: {
-    answer: $("longAnswer"), meta: $("longMeta"), note: $("longNote"),
-    error: $("longError"), why: $("longWhy"), reasoning: $("longReasoning"),
-    card: $("longCard"), question: QUESTION_LONG, id: null,
-  },
-};
+const questionEl = $("question");
+const choicesEl = $("choices");
+const choicesCountEl = $("choicesCount");
+const askNowBtn = $("askNow");
+const askedQuestionEl = $("askedQuestion");
+const answerEl = $("choiceAnswer");
+const metaEl = $("choiceMeta");
+const noteEl = $("choiceNote");
+const choiceErrorEl = $("choiceError");
+const whyEl = $("choiceWhy");
+const reasoningEl = $("choiceReasoning");
+const cardEl = $("choiceCard");
 
 const openState = new Map();
 const scrollState = new Map();
@@ -317,6 +339,7 @@ let market = null;
 let nextAt = 0;
 let running = false;
 let runSeq = 0;
+let lastDecisionId = null;
 
 function fmtClock(iso) {
   const d = new Date(iso);
@@ -342,6 +365,22 @@ function metaItem(label, value) {
   span.append(document.createTextNode(label + " "), b);
   return span;
 }
+
+function readChoices() {
+  return choicesEl.value
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function updateChoicesCounter() {
+  const n = readChoices().length;
+  choicesCountEl.textContent = n + " / " + MAX_CHOICES;
+  choicesCountEl.style.color = n > MAX_CHOICES || (n > 0 && n < 2) ? "var(--amber)" : "";
+}
+
+choicesEl.addEventListener("input", updateChoicesCounter);
+updateChoicesCounter();
 
 function renderSections(sections) {
   for (const el of sectionsEl.querySelectorAll("details.section")) {
@@ -410,53 +449,65 @@ function renderData(payload) {
   contextPreview.textContent = context;
 }
 
-function resetDecision(key) {
-  const c = cards[key];
-  c.answer.textContent = "…";
-  c.answer.className = "answer wait";
-  c.meta.replaceChildren();
-  c.note.textContent = `asking “${c.question}” …`;
-  c.error.classList.remove("show");
-  c.error.textContent = "";
-  c.card.classList.remove("error");
-  c.why.hidden = true;
-  c.reasoning.textContent = "";
+function resetDecision(question, choiceCount) {
+  answerEl.textContent = "…";
+  answerEl.className = "answer wait";
+  metaEl.replaceChildren();
+  askedQuestionEl.textContent = question;
+  noteEl.textContent = `asking “${question}” with ${choiceCount} choices …`;
+  showError(choiceErrorEl, "");
+  cardEl.classList.remove("error");
+  whyEl.hidden = true;
+  reasoningEl.textContent = "";
+  lastDecisionId = null;
 }
 
-function renderDecision(key, data, context) {
-  const c = cards[key];
-  c.answer.textContent = String(data.answer || "").toUpperCase();
-  c.answer.className = "answer " + (data.answer === "yes" ? "yes" : "no");
-  c.meta.replaceChildren();
-  c.meta.append(metaItem("model", data.model || "–"));
-  c.meta.append(metaItem("confidence", data.confidence == null ? "n/a" : Math.round(data.confidence * 100) + "%"));
-  c.meta.append(metaItem("latency", (data.latencyMs ?? 0) + " ms"));
-  c.meta.append(metaItem("decided", new Date().toLocaleTimeString([], { hour12: false })));
-  c.note.textContent = `question “${c.question}” · same context (${context.length.toLocaleString()} chars) · effort ${REASONING_EFFORT}`;
-  c.error.classList.remove("show");
-  c.card.classList.remove("error");
-  c.id = data.id || null;
+function renderDecision(data, question, choices, context) {
+  const index = Number(data.index);
+  answerEl.textContent = String(data.choice || "");
+  answerEl.className = "answer choice";
+  metaEl.replaceChildren();
+  metaEl.append(metaItem("model", data.model || "–"));
+  metaEl.append(metaItem("confidence", data.confidence == null ? "n/a" : Math.round(data.confidence * 100) + "%"));
+  if (Number.isFinite(index)) metaEl.append(metaItem("picked", "#" + (index + 1) + " of " + choices.length));
+  metaEl.append(metaItem("latency", (data.latencyMs ?? 0) + " ms"));
+  metaEl.append(metaItem("decided", new Date().toLocaleTimeString([], { hour12: false })));
+  noteEl.textContent = `question “${question}” · ${choices.length} choices · same context (${context.length.toLocaleString()} chars) · effort ${REASONING_EFFORT}`;
+  showError(choiceErrorEl, "");
+  cardEl.classList.remove("error");
+  lastDecisionId = data.id || null;
 }
 
-function showDecisionError(key, message) {
-  const c = cards[key];
-  c.answer.textContent = "ERROR";
-  c.answer.className = "answer error";
-  c.card.classList.add("error");
-  showError(c.error, message || "decision request failed");
+function showDecisionError(message) {
+  answerEl.textContent = "ERROR";
+  answerEl.className = "answer error";
+  cardEl.classList.add("error");
+  showError(choiceErrorEl, message || "decision request failed");
 }
 
-async function loadReasoning(key, id, seq) {
+async function loadReasoning(id, seq) {
   try {
     const res = await fetch("/v1/traces/" + encodeURIComponent(id));
     if (!res.ok || seq !== runSeq) return;
     const trace = await res.json();
-    const c = cards[key];
     const reasoning = trace?.raw?.reasoning || "";
     const raw = trace?.raw?.content || "";
-    c.reasoning.textContent = (reasoning ? "REASONING\n" + reasoning : "REASONING\n(none stored)") + "\n\nRAW REPLY\n" + (raw || "(empty)");
-    c.why.hidden = false;
+    reasoningEl.textContent = (reasoning ? "REASONING\n" + reasoning : "REASONING\n(none stored)") + "\n\nRAW REPLY\n" + (raw || "(empty)");
+    whyEl.hidden = false;
   } catch { /* reasoning is optional */ }
+}
+
+function readDecisionInput() {
+  const question = questionEl.value.trim();
+  const choices = readChoices();
+  if (!question) return { error: "Enter a question before asking." };
+  if (choices.length < 2 || choices.length > MAX_CHOICES) {
+    return { error: `Enter between 2 and ${MAX_CHOICES} choices, one per line.` };
+  }
+  if (choices.some((c) => c.length > MAX_CHOICE_CHARS)) {
+    return { error: `Each choice must be ${MAX_CHOICE_CHARS} characters or fewer.` };
+  }
+  return { question, choices };
 }
 
 async function pollOnce() {
@@ -487,37 +538,37 @@ async function pollOnce() {
     return;
   }
 
-  resetDecision("short");
-  resetDecision("long");
-  setPhase("asking short + long on the same context…", true);
+  const input = readDecisionInput();
+  if (input.error) {
+    showDecisionError(input.error);
+    askedQuestionEl.textContent = questionEl.value.trim() || "…";
+    setPhase("invalid question or choices", false);
+    return;
+  }
+  const { question, choices } = input;
 
-  const ask = (question) =>
-    fetch("/v1/decide", {
+  resetDecision(question, choices.length);
+  setPhase(`picking 1 of ${choices.length} choices on the BTC snapshot…`, true);
+
+  let data;
+  try {
+    const res = await fetch("/v1/choose", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context, question, reasoning_effort: REASONING_EFFORT }),
-    }).then(async (res) => {
-      let data = null;
-      try { data = await res.json(); } catch { /* non-JSON */ }
-      if (!res.ok) throw new Error(data?.error?.message || ("decision failed (HTTP " + res.status + ")"));
-      return data;
+      body: JSON.stringify({ context, question, choices, reasoning_effort: REASONING_EFFORT }),
     });
-
-  const [shortRes, longRes] = await Promise.allSettled([ask(QUESTION_SHORT), ask(QUESTION_LONG)]);
+    try { data = await res.json(); } catch { data = null; }
+    if (!res.ok) throw new Error(data?.error?.message || ("choice request failed (HTTP " + res.status + ")"));
+  } catch (error) {
+    if (seq !== runSeq) return;
+    showDecisionError(error?.message || "choice request failed");
+    setPhase("idle", false);
+    return;
+  }
   if (seq !== runSeq) return;
 
-  if (shortRes.status === "fulfilled") {
-    renderDecision("short", shortRes.value, context);
-    if (shortRes.value.id) loadReasoning("short", shortRes.value.id, seq);
-  } else {
-    showDecisionError("short", shortRes.reason?.message || "short decision failed");
-  }
-  if (longRes.status === "fulfilled") {
-    renderDecision("long", longRes.value, context);
-    if (longRes.value.id) loadReasoning("long", longRes.value.id, seq);
-  } else {
-    showDecisionError("long", longRes.reason?.message || "long decision failed");
-  }
+  renderDecision(data, question, choices, context);
+  if (data.id) loadReasoning(data.id, seq);
   setPhase("idle", false);
 }
 
@@ -525,11 +576,13 @@ async function loop() {
   if (running) return;
   running = true;
   refreshBtn.disabled = true;
+  askNowBtn.disabled = true;
   try {
     await pollOnce();
   } finally {
     running = false;
     refreshBtn.disabled = false;
+    askNowBtn.disabled = false;
     nextAt = Date.now() + POLL_MS;
   }
 }
@@ -561,6 +614,7 @@ $("collapseAll").addEventListener("click", (e) => {
   renderSections(market.sections || []);
 });
 refreshBtn.addEventListener("click", () => { if (!running) loop(); });
+askNowBtn.addEventListener("click", () => { if (!running) loop(); });
 
 setInterval(() => {
   if (running) { countdownEl.textContent = "…"; return; }

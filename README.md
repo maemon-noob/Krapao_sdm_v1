@@ -94,7 +94,7 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 | `GET /ui` | Live trace viewer |
 | `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no **or multiple choice (2–50 choices)**, with reasoning toggle and mode switch |
 | `GET /trading_demo.html` (alias `/trading-demo`) | 30s polling demo: latest 50 `$bitcoin` posts + “should I long bitcoin” yes/no |
-| `GET /trading_demo2.html` (alias `/trading-demo2`) | 60s polling demo: full public BTC snapshot → “should I short/long bitcoin” |
+| `GET /trading_demo2.html` (alias `/trading-demo2`) | 60s polling demo: full public BTC snapshot → editable multiple-choice pick (`/v1/choose`) |
 | `GET /v1/feed/bitcoin` | Latest 50 `$bitcoin` posts (guest X timeline, 2-minute cache) |
 | `GET /v1/feed/btc-data` | Large public BTC trading-data snapshot + assembled context (60s cache) |
 | `GET /healthz` | Liveness, model, provider, mock flag, trace count |
@@ -201,9 +201,10 @@ The feed is built from active Bitcoin-focused X accounts (`BitcoinMagazine`, `Bi
    - **Order books & trades:** Binance 100-level and Kraken 50-level depth, ±0.5/1/2% depth and imbalance, last 50 Binance trades.
    - **On-chain (mempool.space):** fees, mempool backlog, hashrate, difficulty adjustment, last 15 blocks.
    - **Sentiment/stats:** Fear & Greed 30 days, CoinGecko market + global stats, Coinpaprika momentum.
-2. Sends the **same context** to two decisions: **`should I short bitcoin`** and **`should I long bitcoin`** (`reasoning_effort: "low"`), and shows both answers with confidence, latency, reasoning, every data line, and the exact context sent.
+2. Sends the **same context** to `POST /v1/choose` with the question (default **`Which stance fits this data best?`**) and the user-editable choices (defaults: `Long bitcoin now`, `Wait for confirmation`, `Short bitcoin`, `Stay flat`; **2–50** choices, one per line, max 500 chars each; `reasoning_effort: "low"`).
+3. Shows the picked **choice**, `#index of N`, confidence, latency, the model's reasoning, every data line, and the exact context sent. Choice/question edits apply on the next 60s refresh or immediately via **Ask now**.
 
-Live check on 2026-12-27: feed 119,193 chars / 1,822 lines / 19 sections, no source warnings; each decision consumed 66,527 input tokens; pair wall time 23–35 s (SHORT and LONG both `no`); `$0` cost. The 60s refresh leaves room for the pair; when a poll is in flight the countdown shows `…`.
+Live check on 2026-12-27: feed 119,181 chars / 1,822 lines / 19 sections, no source warnings; the choice decision on the full snapshot consumed ~66.5k input tokens and picked `Wait for confirmation` (#2 of 4, 68%, 15.6 s), and a 2-choice edit (`BTC price rises/falls over the next 7 days`) picked `BTC price falls over the next 7 days` (#2 of 2, 62%); `$0` cost. When a poll is in flight the countdown shows `…`.
 
 ## Deployed instance
 
@@ -246,7 +247,7 @@ src/
   cli.ts                 serve / choose / decide / route / models
 demo.html                context + question demo with Yes/No ↔ Multiple choice switch
 trading_demo.html        30s $bitcoin feed + “should I long bitcoin” demo
-trading_demo2.html       60s full BTC market data + short/long demo
+trading_demo2.html       60s full BTC market data + editable multiple-choice demo
 eval/
   cases.json             48 labeled decisions (24 yes / 24 no)
   run.mjs                live Router evaluation → answers.jsonl, results.csv, summary.json

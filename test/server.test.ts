@@ -381,16 +381,25 @@ describe("HTTP API", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("market_unavailable");
   });
 
-  it("serves trading_demo2.html with both questions", async () => {
+  it("serves trading_demo2.html with editable multiple-choice controls", async () => {
     const { app } = appWith();
     const res = await app.request("/trading_demo2.html");
     expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
-    expect(html).toContain("should I short bitcoin");
-    expect(html).toContain("should I long bitcoin");
+    expect(html).toContain("/v1/choose");
+    expect(html).toContain('id="question"');
+    expect(html).toContain('id="choices"');
+    expect(html).toContain("Long bitcoin now");
+    expect(html).toContain("Wait for confirmation");
+    expect(html).toContain("Short bitcoin");
+    expect(html).toContain("Stay flat");
     expect(html).toContain("/v1/feed/btc-data");
     expect(html).toContain("POLL_MS = 60000");
     expect(html).toContain('id="sections"');
+    expect(html).toContain("MAX_CHOICES = 50");
+    expect(html).not.toContain("should I short bitcoin");
+    expect(html).not.toContain("should I long bitcoin");
     const redirect = await app.request("/trading-demo2");
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe("/trading_demo2.html");

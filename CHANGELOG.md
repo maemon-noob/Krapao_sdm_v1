@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-27
+
+- Rebuilt `trading_demo2.html` around the multiple-choice mode: instead of two fixed yes/no signals, the page sends the full public BTC snapshot to `POST /v1/choose` with an editable question and an editable list of choices (defaults: Long bitcoin now / Wait for confirmation / Short bitcoin / Stay flat; 2–50 enforced client- and server-side).
+- The decision card shows the picked choice, its `#index of N`, confidence, latency, reasoning and the exact question asked; edits apply on the next 60s refresh or via **Ask now**. The data panel, context preview and 60s polling are unchanged.
+- Updated the demo server test and docs; 81 tests pass.
+
 ## 1.3.0 — 2026-12-27
 
 - Added a **multiple-choice mode** alongside yes/no: users supply their own 2–50 choices (max 500 chars each, no duplicates), Krapao SDM picks exactly one and returns it with its 0-based index, confidence and a single decider call.
