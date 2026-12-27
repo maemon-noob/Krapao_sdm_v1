@@ -3,11 +3,13 @@ import { DecisionRouter } from "./router.js";
 import { TraceStore } from "./trace.js";
 import { MockProvider } from "./providers/mock.js";
 import { OpenAICompatibleAdapter } from "./providers/openai-compatible.js";
+import { TwitterFeed } from "./feed.js";
 import type { ProviderAdapter } from "./types.js";
 
 export interface Runtime {
   config: SdmConfig;
   router: DecisionRouter;
+  feed: TwitterFeed;
 }
 
 export function createRuntime(env: NodeJS.ProcessEnv = process.env, providerOverride?: ProviderAdapter): Runtime {
@@ -28,5 +30,11 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env, providerOver
   }
 
   const router = new DecisionRouter(config, provider, traces);
-  return { config, router };
+  const feed = new TwitterFeed({
+    accounts: config.feedAccounts,
+    limit: config.feedLimit,
+    ttlMs: config.feedTtlMs,
+    timeoutMs: config.feedTimeoutMs,
+  });
+  return { config, router, feed };
 }

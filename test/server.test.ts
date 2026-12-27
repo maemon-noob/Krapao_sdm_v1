@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createApp, splitContextAndQuestion } from "../src/server.js";
 import { createRuntime } from "../src/runtime.js";
 import { MockProvider } from "../src/providers/mock.js";
+import type { TwitterFeed } from "../src/feed.js";
 
 function appWith(env: NodeJS.ProcessEnv = {}) {
   const runtime = createRuntime({ SDM_FORCE_MOCK: "1", ...env });
@@ -162,10 +163,62 @@ describe("HTTP API", () => {
     expect(redirect.headers.get("location")).toBe("/demo.html");
   });
 
+  it("serves the trading demo page with the long-bitcoin question", async () => {
+    const { app } = appWith();
+    const res = await app.request("/trading_demo.html");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain("should I long bitcoin");
+    expect(html).toContain("/v1/feed/bitcoin");
+    expect(html).toContain("POLL_MS = 30000");
+    expect(html).toContain('id="tweets"');
+    const redirect = await app.request("/trading-demo");
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe("/trading_demo.html");
+  });
+
   it("keeps the demo page public when API keys are configured", async () => {
     const { app } = appWith({ SDM_API_KEYS: "secret-key" });
     expect((await app.request("/demo.html")).status).toBe(200);
     expect((await app.request("/ui")).status).toBe(401);
+  });
+
+  it("serves the bitcoin twitter feed endpoint", async () => {
+    const { app: _unused, runtime } = appWith();
+    const payload = {
+      source: "x-guest-timeline" as const,
+      query: "$bitcoin",
+      accounts: ["BitcoinMagazine"],
+      fetchedAt: "2026-12-27T15:00:00.000Z",
+      count: 1,
+      cached: false,
+      tweets: [
+        {
+          id: "1",
+          text: "Bitcoin ETF inflows hit a record",
+          createdAt: "2026-12-27T14:00:00.000Z",
+          author: { handle: "BitcoinMagazine", name: "Bitcoin Magazine" },
+          metrics: { likes: 10, replies: 1, retweets: 3, quotes: 0, views: 500 },
+          url: "https://x.com/BitcoinMagazine/status/1",
+        },
+      ],
+    };
+    const fakeFeed = { get: async () => payload } as unknown as TwitterFeed;
+    const app = createApp(runtime.router, { feed: fakeFeed });
+    const res = await app.request("/v1/feed/bitcoin");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { count: number; tweets: { text: string }[]; query: string };
+    expect(body.query).toBe("$bitcoin");
+    expect(body.count).toBe(1);
+    expect(body.tweets[0]!.text).toContain("Bitcoin");
+  });
+
+  it("returns 503 for the feed endpoint when no feed is configured", async () => {
+    const { app } = appWith();
+    const res = await app.request("/v1/feed/bitcoin");
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("feed_unavailable");
   });
 
   it("exposes a mock indicator on /healthz", async () => {

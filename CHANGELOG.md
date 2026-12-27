@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-27
+
+- Added `trading_demo.html`: polls every 30s, fetches the latest 50 `$bitcoin` posts, renders everything fetched, and asks Krapao SDM `should I long bitcoin` — showing the strict yes/no answer with confidence, latency and reasoning.
+- Added `GET /v1/feed/bitcoin`: a cached `$bitcoin` feed built from active X accounts through X's public guest GraphQL timelines (`src/feed.ts`, `src/xfeatures.ts`). Retweets and non-bitcoin posts are filtered, duplicates removed, newest 50 returned, 120s server cache with stale fallback; partial account failures surface as warnings.
+- Added 11 feed/demo tests (47 total).
+- Bumped version to 1.1.0.
+
 ## 1.0.0 — 2026-12-27
 
 - Initial release of **Krapao_sdm_v1**, a Jev-style boolean decision router.

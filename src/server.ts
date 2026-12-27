@@ -9,6 +9,7 @@ import { UnparseableDecisionError } from "./parse.js";
 import { ProviderError } from "./providers/openai-compatible.js";
 import { VERSION } from "./version.js";
 import type { ChatMessage, DecisionInput } from "./types.js";
+import { FeedError, type TwitterFeed } from "./feed.js";
 
 export const ALIASES = [
   "krapao_sdm_v1",
@@ -19,7 +20,14 @@ export const ALIASES = [
 ];
 
 const DEMO_FILE = fileURLToPath(new URL("../demo.html", import.meta.url));
-const PUBLIC_PATHS = new Set(["/healthz", "/demo", "/demo.html"]);
+const TRADING_DEMO_FILE = fileURLToPath(new URL("../trading_demo.html", import.meta.url));
+const PUBLIC_PATHS = new Set([
+  "/healthz",
+  "/demo",
+  "/demo.html",
+  "/trading_demo.html",
+  "/trading-demo",
+]);
 
 interface ChatCompletionBody {
   model?: string;
@@ -106,9 +114,10 @@ function stripTrailingInstruction(question: string): string {
     .trim();
 }
 
-export function createApp(router: DecisionRouter): Hono {
+export function createApp(router: DecisionRouter, options: { feed?: TwitterFeed } = {}): Hono {
   const app = new Hono();
   const config = router.config;
+  const feed = options.feed;
 
   app.use("*", async (c, next) => {
     const path = c.req.path;
@@ -259,6 +268,18 @@ export function createApp(router: DecisionRouter): Hono {
     }
   });
 
+  app.get("/v1/feed/bitcoin", async (c) => {
+    if (!feed) return c.json(errorBody("feed_unavailable", "twitter feed is not configured"), 503);
+    try {
+      return c.json(await feed.get());
+    } catch (error) {
+      if (error instanceof FeedError) {
+        return c.json(errorBody(error.code, error.message), error.status as 503);
+      }
+      throw error;
+    }
+  });
+
   app.get("/v1/traces", (c) => {
     const limit = Number(c.req.query("limit") ?? 50);
     return c.json({
@@ -284,6 +305,16 @@ export function createApp(router: DecisionRouter): Hono {
   });
 
   app.get("/demo", (c) => c.redirect("/demo.html"));
+
+  app.get("/trading_demo.html", (c) => {
+    try {
+      return c.html(readFileSync(TRADING_DEMO_FILE, "utf8"));
+    } catch {
+      return c.json(errorBody("not_found", "trading_demo.html is missing"), 404);
+    }
+  });
+
+  app.get("/trading-demo", (c) => c.redirect("/trading_demo.html"));
 
   app.notFound((c) => c.json(errorBody("not_found", "route not found"), 404));
 

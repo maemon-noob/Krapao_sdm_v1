@@ -62,7 +62,7 @@ npm ci --ignore-scripts
 npm run verify
 SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
   SDM_MODEL=mistral-5-nano SDM_PROVIDER=custom \
-  npm run serve          # http://127.0.0.1:8099  · demo: /demo.html
+  npm run serve          # http://127.0.0.1:8099  · demos: /demo.html, /trading_demo.html
 ```
 
 `NANO_BASE_URL` / `NANO_API_KEY` and `CUSTOM_BASE_URL` / `CUSTOM_API_KEY` are accepted as credential fallbacks. With no base URL (or `SDM_FORCE_MOCK=1`) the router runs an explicit offline mock provider; `/healthz` reports `"mock": true`, and the `decide` CLI refuses to run on mock unless `--allow-mock` is passed.
@@ -78,6 +78,8 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 | `GET /v1/traces`, `/v1/traces/:id` | Recent traces / full trace with prompt and reasoning |
 | `GET /ui` | Live trace viewer |
 | `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no, with reasoning toggle |
+| `GET /trading_demo.html` (alias `/trading-demo`) | 30s polling demo: latest 50 `$bitcoin` posts + “should I long bitcoin” yes/no |
+| `GET /v1/feed/bitcoin` | Latest 50 `$bitcoin` posts (guest X timeline, 2-minute cache) |
 | `GET /healthz` | Liveness, model, provider, mock flag, trace count |
 
 OpenAI-compatible example:
@@ -115,6 +117,10 @@ Requests with `n > 1`, `best_of > 1`, `stream: true`, `models`, `route` or `fall
 | `SDM_TRACE_LIMIT` | `500` | In-memory trace ring size |
 | `SDM_TRACE_REASONING` | `1` | Store model reasoning in traces |
 | `SDM_API_KEYS` | — | Optional comma-separated client keys |
+| `SDM_FEED_ACCOUNTS` | `BitcoinMagazine,BitcoinNewsCom,BitcoinArchive,Strategy,BitcoinCom` | X accounts merged into the `$bitcoin` feed |
+| `SDM_FEED_TTL_MS` | `120000` | Server-side feed cache TTL |
+| `SDM_FEED_LIMIT` | `50` | Feed posts returned |
+| `SDM_FEED_TIMEOUT_MS` | `20000` | Per-request timeout for X feed calls |
 | `SDM_FORCE_MOCK` | `0` | Force the explicit offline mock |
 
 ### CLI
@@ -134,14 +140,26 @@ npm run models
 - Prompt instructions tell the model to treat the context as data, but that is not a security boundary.
 - Privacy: the full context and question are sent to the configured provider and stored in memory/trace. Use an approved endpoint and keep secrets out of context; disable reasoning persistence with `SDM_TRACE_REASONING=0` if needed.
 
+## Trading demo
+
+`trading_demo.html` (served at `/trading_demo.html`) polls every **30 seconds**:
+
+1. `GET /v1/feed/bitcoin` — latest 50 posts about `$bitcoin`.
+2. Renders all 50 fetched posts (author, time, text, likes/retweets/replies, link) in a scrollable feed.
+3. Sends the feed text as `context` to `POST /v1/decide` with the question **`should I long bitcoin`**.
+4. Shows the big `YES` / `NO` answer with confidence, latency, the exact context sent, and the model's reasoning.
+
+The feed is built from active Bitcoin-focused X accounts (`BitcoinMagazine`, `BitcoinNewsCom`, `BitcoinArchive`, `Strategy`, `BitcoinCom`) through X's public web GraphQL endpoints with a guest token: retweets and non-bitcoin posts are filtered, duplicates removed and the newest 50 sorted by time. X's search endpoint requires a signed-in account, so this is an account-timeline feed, not a cashtag search. Results are cached server-side for **120 s** to stay within guest rate limits; the page still fetches every 30 s and labels cached/stale data.
+
 ## Deployed instance
 
 This machine runs `krapao-sdm.service` (systemd, enabled at boot) from `/root/workspace/Krapao_sdm_v1`:
 
 ```sh
 systemctl status krapao-sdm
-# demo:  http://<host>:8099/demo.html
-# traces: http://<host>:8099/ui
+# demo:          http://<host>:8099/demo.html
+# trading demo:  http://<host>:8099/trading_demo.html
+# traces:        http://<host>:8099/ui
 ```
 
 Credentials live in `/root/workspace/Krapao_sdm_v1/.env` (mode 0600, gitignored) with `SDM_HOST=0.0.0.0`, `SDM_PORT=8099`, `SDM_MODEL=mistral-5-nano`, `SDM_PROVIDER=custom`. Rebuild with `npm run build`, then `systemctl restart krapao-sdm`.
@@ -152,7 +170,7 @@ Credentials live in `/root/workspace/Krapao_sdm_v1/.env` (mode 0600, gitignored)
 npm test
 ```
 
-36 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout) and `test/server.test.ts` (decide, route preview, chat compatibility, auth, UI, model list).
+47 tests across `test/parse.test.ts` (strict parser, ambiguity, reasoning fallback), `test/router.test.ts` (single call, validation, traces), `test/one.test.ts` (one POST, no retry on 429/500/502/503, no redirects, malformed JSON, timeout), `test/feed.test.ts` (timeline parser, filter/dedupe/sort, cache TTL, stale fallback, errors) and `test/server.test.ts` (decide, route preview, chat compatibility, feed, demos, auth, UI, model list).
 
 ## Layout
 
@@ -164,12 +182,16 @@ src/
   router.ts              one-dispatch DecisionRouter (preview + decide + trace)
   server.ts              Hono HTTP API, OpenAI compatibility, trace UI
   runtime.ts             config + provider + router wiring
+  feed.ts                $bitcoin X feed: guest GraphQL client, filter, cache
+  xfeatures.ts           X web GraphQL feature flags and query IDs
   providers/             OpenAI-compatible adapter, explicit mock
   trace.ts               in-memory ring + optional JSONL log
   cli.ts                 serve / decide / route / models
+demo.html                two-input context + question demo
+trading_demo.html        30s $bitcoin feed + “should I long bitcoin” demo
 eval/
   cases.json             48 labeled decisions (24 yes / 24 no)
   run.mjs                live Router evaluation → answers.jsonl, results.csv, summary.json
   results/mistral-nano-v1/  recorded live run
-test/                    36 tests
+test/                    47 tests
 ```

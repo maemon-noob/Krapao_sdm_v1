@@ -25,7 +25,19 @@ export interface SdmConfig {
   includeReasoning: boolean;
   forceMock: boolean;
   apiKeys: string[];
+  feedAccounts: string[];
+  feedTtlMs: number;
+  feedLimit: number;
+  feedTimeoutMs: number;
 }
+
+export const DEFAULT_FEED_ACCOUNTS = [
+  "BitcoinMagazine",
+  "BitcoinNewsCom",
+  "BitcoinArchive",
+  "Strategy",
+  "BitcoinCom",
+];
 
 function num(value: string | undefined, fallback: number): number {
   if (value === undefined || value === "") return fallback;
@@ -72,6 +84,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SdmConfig {
     includeReasoning: bool(env.SDM_TRACE_REASONING, true),
     forceMock: bool(env.SDM_FORCE_MOCK, false),
     apiKeys: list(env.SDM_API_KEYS),
+    feedAccounts: list(env.SDM_FEED_ACCOUNTS).length ? list(env.SDM_FEED_ACCOUNTS) : [...DEFAULT_FEED_ACCOUNTS],
+    feedTtlMs: Math.max(0, Math.trunc(num(env.SDM_FEED_TTL_MS, 120_000))),
+    feedLimit: Math.max(1, Math.trunc(num(env.SDM_FEED_LIMIT, 50))),
+    feedTimeoutMs: Math.max(1, Math.trunc(num(env.SDM_FEED_TIMEOUT_MS, 20_000))),
   };
 }
 

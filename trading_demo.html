@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Krapao SDM v1 — $bitcoin long/short signal demo</title>
+<style>
+  :root {
+    --bg: #0b0d0e;
+    --panel: #14181a;
+    --panel-2: #101416;
+    --line: #263033;
+    --ink: #e8f0ef;
+    --dim: #8fa2a0;
+    --mint: #35ffd5;
+    --red: #ff6b6b;
+    --amber: #ffc107;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1000px 520px at 50% -12%, #12201f 0%, var(--bg) 62%);
+    color: var(--ink);
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 22px 16px 44px;
+  }
+  main { max-width: 1180px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 b { color: var(--mint); }
+  .sub { color: var(--dim); font-size: 12px; }
+  .pill {
+    margin-left: auto;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 10px;
+    color: var(--dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .pill.mock { color: var(--amber); border-color: rgba(255,193,7,.4); }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 14px;
+    margin-bottom: 14px;
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .bar b { color: var(--ink); font-weight: 600; }
+  .bar .spacer { flex: 1; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--mint); margin-right: 6px; vertical-align: middle; }
+  .dot.busy { background: var(--amber); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr);
+    grid-template-areas: "feed decision";
+    gap: 14px;
+    align-items: start;
+  }
+  .decision-col { grid-area: decision; position: sticky; top: 14px; display: grid; gap: 12px; }
+  .feed-col { grid-area: feed; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .card.error { border-color: rgba(255,193,7,.45); }
+  .card-title { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .card-title b { color: var(--ink); letter-spacing: 0; text-transform: none; font-weight: 500; }
+
+  .question { color: var(--dim); font-size: 12px; margin: 0 0 4px; }
+  .question q { color: var(--ink); font-size: 16px; font-weight: 600; quotes: none; }
+  .answer {
+    font-size: 68px;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1.05;
+    margin: 6px 0 4px;
+  }
+  .answer.yes { color: var(--mint); }
+  .answer.no { color: var(--red); }
+  .answer.wait { color: var(--dim); font-size: 26px; font-weight: 600; letter-spacing: 0; }
+  .answer.error { color: var(--amber); font-size: 30px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--dim); font-size: 12px; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .ask-meta { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+  details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 9px; }
+  summary { cursor: pointer; color: var(--dim); font-size: 12px; user-select: none; }
+  summary:hover { color: var(--ink); }
+  pre {
+    margin: 9px 0 0;
+    padding: 11px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 12px;
+    color: var(--dim);
+    max-height: 280px;
+    overflow: auto;
+  }
+  .err-banner {
+    display: none;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255,193,7,.08);
+    border: 1px solid rgba(255,193,7,.35);
+    color: var(--amber);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .err-banner.show { display: block; }
+
+  .tweets { display: grid; gap: 9px; max-height: 74vh; overflow: auto; padding-right: 4px; }
+  .tweet {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .tweet-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+  .tweet-head .who { color: var(--ink); font-weight: 600; }
+  .tweet-head .when { margin-left: auto; white-space: nowrap; }
+  .tweet-text { white-space: pre-wrap; word-break: break-word; }
+  .tweet-foot { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--dim); font-size: 11px; }
+  .tweet-foot a { color: var(--mint); text-decoration: none; margin-left: auto; }
+  .tweet-foot a:hover { text-decoration: underline; }
+  .empty { color: var(--dim); font-size: 12px; padding: 10px 0; }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; grid-template-areas: "decision" "feed"; }
+    .decision-col { position: static; }
+    .answer { font-size: 56px; }
+    .tweets { max-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Krapao <b>SDM</b> v1 · $bitcoin demo</h1>
+    <span class="sub">latest 50 X posts → should I long bitcoin → yes / no</span>
+    <span class="pill" id="status">connecting…</span>
+  </header>
+
+  <div class="bar">
+    <span><span class="dot" id="phaseDot"></span><span id="phase">starting…</span></span>
+    <span>next refresh <b id="countdown">–</b></span>
+    <span>feed <b id="feedStamp">–</b></span>
+    <span>posts <b id="feedCount">0</b></span>
+    <span class="spacer"></span>
+    <span>polls every <b>30s</b></span>
+  </div>
+
+  <div class="grid">
+    <section class="feed-col card">
+      <h2 class="card-title">Fetched feed <b id="feedTitle"></b></h2>
+      <div class="err-banner" id="feedError"></div>
+      <div class="tweets" id="tweets">
+        <div class="empty">Fetching the latest 50 $bitcoin posts…</div>
+      </div>
+    </section>
+
+    <aside class="decision-col">
+      <section class="card" id="decisionCard">
+        <h2 class="card-title">Decision</h2>
+        <p class="question">Question: <q id="questionText">should I long bitcoin</q></p>
+        <div class="answer wait" id="answer">…</div>
+        <div class="meta" id="decisionMeta"></div>
+        <div class="ask-meta" id="decisionNote">Waiting for the first feed…</div>
+        <div class="err-banner" id="decisionError"></div>
+        <details id="why" hidden>
+          <summary>Show model reasoning</summary>
+          <pre id="reasoning"></pre>
+        </details>
+        <details id="ctxDetails" hidden>
+          <summary>Show context sent to the model</summary>
+          <pre id="contextPreview"></pre>
+        </details>
+      </section>
+      <section class="card">
+        <h2 class="card-title">How this works</h2>
+        <div class="meta" style="display:grid; gap:6px;">
+          <span>Every <b>30s</b> the page fetches <b>/v1/feed/bitcoin</b> (latest 50 posts matching <b>$bitcoin</b> from active X accounts), then asks <b>Krapao SDM</b>: <b>“should I long bitcoin”</b>.</span>
+          <span>The answer is a single <b>yes</b> or <b>no</b>, decided only from the fetched posts.</span>
+          <span>Feed is cached up to <b>2 min</b> server-side to stay within X guest rate limits.</span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<script>
+const QUESTION = "should I long bitcoin";
+const POLL_MS = 30000;
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const phaseEl = $("phase");
+const phaseDot = $("phaseDot");
+const countdownEl = $("countdown");
+const feedStampEl = $("feedStamp");
+const feedCountEl = $("feedCount");
+const feedTitleEl = $("feedTitle");
+const feedErrorEl = $("feedError");
+const tweetsEl = $("tweets");
+const answerEl = $("answer");
+const metaEl = $("decisionMeta");
+const noteEl = $("decisionNote");
+const decisionErrorEl = $("decisionError");
+const whyEl = $("why");
+const reasoningEl = $("reasoning");
+const ctxDetailsEl = $("ctxDetails");
+const contextPreviewEl = $("contextPreview");
+const decisionCard = $("decisionCard");
+
+let feed = null;
+let nextAt = 0;
+let running = false;
+let decisionSeq = 0;
+
+function fmtClock(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || "–");
+  return d.toLocaleTimeString([], { hour12: false });
+}
+
+function fmtAgo(iso) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return s + "s ago";
+  const m = Math.round(s / 60);
+  if (m < 60) return m + "m ago";
+  const h = Math.round(m / 60);
+  if (h < 48) return h + "h ago";
+  return Math.round(h / 24) + "d ago";
+}
+
+function setPhase(text, busy) {
+  phaseEl.textContent = text;
+  phaseDot.className = "dot" + (busy ? " busy" : "");
+}
+
+function showError(el, message) {
+  if (!message) { el.classList.remove("show"); el.textContent = ""; return; }
+  el.textContent = message;
+  el.classList.add("show");
+}
+
+function metaItem(label, value) {
+  const span = document.createElement("span");
+  const b = document.createElement("b");
+  b.textContent = value;
+  span.append(document.createTextNode(label + " "), b);
+  return span;
+}
+
+function renderFeed(payload) {
+  const keepScroll = tweetsEl.scrollTop;
+  tweetsEl.replaceChildren();
+  const tweets = Array.isArray(payload.tweets) ? payload.tweets : [];
+  if (!tweets.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No posts returned.";
+    tweetsEl.append(empty);
+  }
+  for (const t of tweets) {
+    const card = document.createElement("article");
+    card.className = "tweet";
+
+    const head = document.createElement("div");
+    head.className = "tweet-head";
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = "@" + (t.author?.handle || "unknown") + (t.author?.name ? " · " + t.author.name : "");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = fmtAgo(t.createdAt) + " · " + fmtClock(t.createdAt);
+    when.title = t.createdAt;
+    head.append(who, when);
+
+    const text = document.createElement("div");
+    text.className = "tweet-text";
+    text.textContent = t.text;
+
+    const foot = document.createElement("div");
+    foot.className = "tweet-foot";
+    const m = t.metrics || {};
+    foot.append(
+      document.createTextNode("♥ " + (m.likes ?? 0)),
+      document.createTextNode("↻ " + (m.retweets ?? 0)),
+      document.createTextNode("💬 " + (m.replies ?? 0)),
+    );
+    if (typeof t.url === "string" && /^https:\/\/(x|twitter)\.com\//.test(t.url)) {
+      const link = document.createElement("a");
+      link.href = t.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "open ↗";
+      foot.append(link);
+    }
+    card.append(head, text, foot);
+    tweetsEl.append(card);
+  }
+
+  feedCountEl.textContent = String(payload.count ?? tweets.length);
+  feedStampEl.textContent = fmtClock(payload.fetchedAt) + (payload.stale ? " (stale)" : payload.cached ? " (cached)" : "");
+  feedTitleEl.textContent = "· " + (payload.count ?? tweets.length) + " posts about " + (payload.query || "$bitcoin") +
+    " from " + (payload.accounts?.length || 0) + " accounts";
+  tweetsEl.scrollTop = keepScroll;
+}
+
+function buildContext(payload) {
+  const lines = payload.tweets.map((t, i) => {
+    const text = String(t.text || "").replace(/\s+/g, " ").trim();
+    return `${i + 1}. @${t.author?.handle || "unknown"} — ${t.createdAt}\n${text}`;
+  });
+  return `Latest ${payload.tweets.length} X/Twitter posts about $bitcoin (fetched ${payload.fetchedAt}):\n\n` + lines.join("\n\n");
+}
+
+function renderDecision(data, question, context) {
+  answerEl.textContent = String(data.answer || "").toUpperCase();
+  answerEl.className = "answer " + (data.answer === "yes" ? "yes" : "no");
+  metaEl.replaceChildren();
+  metaEl.append(metaItem("model", data.model || "–"));
+  if (data.confidence != null) metaEl.append(metaItem("confidence", Math.round(data.confidence * 100) + "%"));
+  metaEl.append(metaItem("latency", data.latencyMs + " ms"));
+  metaEl.append(metaItem("decided", new Date().toLocaleTimeString([], { hour12: false })));
+  noteEl.textContent = "Question sent: “" + question + "” · context " + context.length.toLocaleString() + " chars";
+  decisionErrorEl.classList.remove("show");
+  decisionCard.classList.remove("error");
+  contextPreviewEl.textContent = context;
+  ctxDetailsEl.hidden = false;
+  whyEl.hidden = true;
+  reasoningEl.textContent = "";
+}
+
+async function loadReasoning(id, seq) {
+  try {
+    const res = await fetch("/v1/traces/" + encodeURIComponent(id));
+    if (!res.ok || seq !== decisionSeq) return;
+    const trace = await res.json();
+    const reasoning = trace?.raw?.reasoning || "";
+    const raw = trace?.raw?.content || "";
+    reasoningEl.textContent = (reasoning ? "REASONING\n" + reasoning : "REASONING\n(none stored)") + "\n\nRAW REPLY\n" + (raw || "(empty)");
+    whyEl.hidden = false;
+  } catch { /* reasoning is optional */ }
+}
+
+async function pollOnce() {
+  setPhase("fetching latest 50 $bitcoin posts…", true);
+  showError(feedErrorEl, "");
+  let payload;
+  try {
+    const res = await fetch("/v1/feed/bitcoin", { cache: "no-store" });
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON */ }
+    if (!res.ok) throw new Error(data?.error?.message || ("feed request failed (HTTP " + res.status + ")"));
+    payload = data;
+  } catch (error) {
+    showError(feedErrorEl, error?.message || "feed request failed");
+    setPhase("feed unavailable — retrying in 30s", false);
+    if (feed) {
+      // Keep showing the previous decision so the page is never blank.
+      noteEl.textContent = "Feed unavailable; keeping the last decision.";
+    }
+    return;
+  }
+
+  feed = payload;
+  renderFeed(payload);
+  if (payload.warnings?.length) showError(feedErrorEl, payload.warnings.join("\n"));
+  if (!payload.tweets?.length) {
+    showError(feedErrorEl, "Feed returned no posts.");
+    setPhase("waiting for posts…", false);
+    return;
+  }
+
+  const context = buildContext(payload);
+  const seq = ++decisionSeq;
+  setPhase("asking: should I long bitcoin…", true);
+  showError(decisionErrorEl, "");
+  try {
+    const res = await fetch("/v1/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context, question: QUESTION }),
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON */ }
+    if (seq !== decisionSeq) return;
+    if (!res.ok) throw new Error(data?.error?.message || ("decision request failed (HTTP " + res.status + ")"));
+    renderDecision(data, QUESTION, context);
+    noteEl.textContent += payload.stale ? " · feed was stale" : payload.cached ? " · feed cached" : "";
+    if (data.id) loadReasoning(data.id, seq);
+    setPhase("idle", false);
+  } catch (error) {
+    if (seq !== decisionSeq) return;
+    decisionCard.classList.add("error");
+    showError(decisionErrorEl, error?.message || "decision request failed");
+    setPhase("decision error — retrying in 30s", false);
+  }
+}
+
+async function loop() {
+  if (running) return;
+  running = true;
+  try {
+    await pollOnce();
+  } finally {
+    running = false;
+    nextAt = Date.now() + POLL_MS;
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const res = await fetch("/healthz");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const h = await res.json();
+    statusEl.textContent = h.model + " · " + h.provider;
+    statusEl.classList.toggle("mock", Boolean(h.mock));
+    if (h.mock) statusEl.textContent += " · mock";
+  } catch {
+    statusEl.textContent = "offline";
+    statusEl.classList.add("mock");
+  }
+}
+
+setInterval(() => {
+  if (running) {
+    countdownEl.textContent = "…";
+    return;
+  }
+  const remaining = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
+  countdownEl.textContent = remaining + "s";
+  if (Date.now() >= nextAt) loop();
+}, 250);
+
+questionText.textContent = QUESTION;
+refreshStatus();
+loop();
+</script>
+</body>
+</html>
