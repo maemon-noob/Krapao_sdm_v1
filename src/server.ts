@@ -8,7 +8,7 @@ import { DecisionError, DecisionRouter, InputError } from "./router.js";
 import { UnparseableDecisionError } from "./parse.js";
 import { ProviderError } from "./providers/openai-compatible.js";
 import { VERSION } from "./version.js";
-import type { ChatMessage, ChoiceInput, DecisionInput } from "./types.js";
+import type { ChatMessage, ChoiceInput } from "./types.js";
 import { FeedError, type TwitterFeed } from "./feed.js";
 import { MarketError, type BtcMarketData } from "./market.js";
 
@@ -124,8 +124,7 @@ export function splitContextAndQuestion(messages: { role?: string; content?: unk
 
 function stripTrailingInstruction(question: string): string {
   return question
-    .replace(/\s*Return only the JSON decision object\.?\s*$/i, "")
-    .replace(/\s*Answer with one word:?\s*YES or NO\.?\s*$/i, "")
+    .replace(/\s*Return only the JSON decision object(?: with the exact text of one choice)?\.?\s*$/i, "")
     .trim();
 }
 
@@ -188,9 +187,15 @@ export function createApp(
     } catch {
       return c.json(errorBody("invalid_json", "request body must be JSON"), 400);
     }
-    const input = body as Partial<DecisionInput>;
+    const input = body as Partial<ChoiceInput>;
     try {
-      return c.json(router.preview({ context: input?.context as string, question: input?.question as string }));
+      return c.json(
+        router.preview({
+          context: input?.context as string,
+          question: input?.question as string,
+          choices: input?.choices as string[],
+        }),
+      );
     } catch (error) {
       return mapError(c, error);
     }
@@ -230,39 +235,23 @@ export function createApp(
     } catch {
       return c.json(errorBody("invalid_json", "request body must be JSON"), 400);
     }
-    const input = body as Partial<DecisionInput> & {
+    const input = body as Partial<ChoiceInput> & {
       reasoning_effort?: unknown;
       mode?: unknown;
-      choices?: unknown;
     };
     const effort = effortFrom(input?.reasoning_effort);
     if (effort === null) {
       return c.json(errorBody("invalid_input", "reasoning_effort must be one of minimal, low, medium, high, max"), 400);
     }
-    if (input?.mode !== undefined && input.mode !== "binary" && input.mode !== "choice") {
-      return c.json(errorBody("invalid_input", "mode must be binary or choice"), 400);
-    }
-    const hasChoices = input?.choices !== undefined;
-    const mode = input?.mode === "choice" || (input?.mode === undefined && hasChoices) ? "choice" : "binary";
-    if (mode === "binary" && hasChoices) {
-      return c.json(errorBody("invalid_input", "choices are only valid in choice mode"), 400);
+    if (input?.mode !== undefined && input.mode !== "choice") {
+      return c.json(errorBody("invalid_input", "mode is not supported; multiple-choice is the only mode"), 400);
     }
     try {
-      if (mode === "choice") {
-        const { result } = await router.choose(
-          {
-            context: input?.context as string,
-            question: input?.question as string,
-            choices: input?.choices as string[],
-          },
-          { reasoningEffort: effort },
-        );
-        return c.json(result);
-      }
-      const { result } = await router.decide(
+      const { result } = await router.choose(
         {
           context: input?.context as string,
           question: input?.question as string,
+          choices: input?.choices as string[],
         },
         { reasoningEffort: effort },
       );
@@ -289,7 +278,7 @@ export function createApp(
       return chatError(c, 400, "unsupported_parameter", "best_of > 1 is not supported");
     }
     if (body.stream === true) {
-      return chatError(c, 400, "unsupported_parameter", "streaming is not supported for boolean decisions");
+      return chatError(c, 400, "unsupported_parameter", "streaming is not supported for multiple-choice decisions");
     }
     if (body.models !== undefined || body.route !== undefined || body.fallbacks !== undefined) {
       return chatError(c, 400, "unsupported_parameter", "multi-model routing fields are not supported");
@@ -317,32 +306,16 @@ export function createApp(
       if (effort === null) {
         return chatError(c, 400, "invalid_request", "reasoning_effort must be one of minimal, low, medium, high, max");
       }
-      if (body.mode !== undefined && body.mode !== "binary" && body.mode !== "choice") {
-        return chatError(c, 400, "invalid_request", "mode must be binary or choice");
+      if (body.mode !== undefined && body.mode !== "choice") {
+        return chatError(c, 400, "invalid_request", "mode is not supported; multiple-choice is the only mode");
       }
-      const hasChoices = body.choices !== undefined;
-      const mode = body.mode === "choice" || (body.mode === undefined && hasChoices) ? "choice" : "binary";
-      if (mode === "binary" && hasChoices) {
-        return chatError(c, 400, "invalid_request", "choices are only valid in choice mode");
-      }
-
-      let content: string;
-      let id: string;
-      let usage: { in: number; out: number };
-      if (mode === "choice") {
-        const { result } = await router.choose(
-          { ...input, choices: body.choices as string[] },
-          { reasoningEffort: effort },
-        );
-        content = result.choice;
-        id = result.id;
-        usage = result.usage;
-      } else {
-        const { result } = await router.decide(input, { reasoningEffort: effort });
-        content = result.answer;
-        id = result.id;
-        usage = result.usage;
-      }
+      const { result } = await router.choose(
+        { ...input, choices: body.choices as string[] },
+        { reasoningEffort: effort },
+      );
+      const content = result.choice;
+      const id = result.id;
+      const usage = result.usage;
       return c.json({
         id: `chatcmpl-${id.replace(/^sdm-/, "")}`,
         object: "chat.completion",
@@ -474,7 +447,7 @@ function uiHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Krapao SDM v1 — decision traces</title>
 <style>
-  :root { --bg:#0b0d0e; --panel:#14181a; --line:#263033; --ink:#e8f0ef; --dim:#8fa2a0; --mint:#35ffd5; --red:#ff6b6b; }
+  :root { --bg:#0b0d0e; --panel:#14181a; --line:#263033; --ink:#e8f0ef; --dim:#8fa2a0; --mint:#35ffd5; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; }
   header { display:flex; gap:16px; align-items:baseline; padding:18px 22px; border-bottom:1px solid var(--line); }
@@ -487,15 +460,12 @@ function uiHtml(): string {
   .row:hover, .row.sel { background:var(--panel); }
   .row .q { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; }
   .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-weight:700; font-size:12px; text-transform:uppercase; }
-  .yes { background:rgba(53,255,213,.14); color:var(--mint); }
-  .no { background:rgba(255,107,107,.14); color:var(--red); }
   .err { background:rgba(255,193,7,.14); color:#ffc107; }
   .meta { color:var(--dim); font-size:11px; }
   #detail { padding:20px 24px; overflow:auto; max-height:calc(100vh - 57px); }
   .answer { font-size:56px; font-weight:800; letter-spacing:-.02em; margin:4px 0 10px; }
   .badge.choice { background:rgba(53,255,213,.08); color:var(--mint); text-transform:none; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
   .answer.choice { font-size:28px; line-height:1.3; word-break:break-word; color:var(--mint); }
-  .answer.yes { color:var(--mint); } .answer.no { color:var(--red); }
   h2 { font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.1em; margin:20px 0 6px; }
   pre { margin:0; padding:14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; white-space:pre-wrap; word-break:break-word; }
   .kv { display:flex; flex-wrap:wrap; gap:8px 22px; color:var(--dim); font-size:12px; }
@@ -509,7 +479,7 @@ function uiHtml(): string {
 </header>
 <main>
   <div id="list"></div>
-  <div id="detail"><p class="meta">Waiting for decisions… POST {"context":"…","question":"…"} to /v1/decide</p></div>
+  <div id="detail"><p class="meta">Waiting for decisions… POST {"context":"…","question":"…","choices":[…]} to /v1/choose</p></div>
 </main>
 <script>
 const listEl = document.getElementById('list');
@@ -525,9 +495,7 @@ function el(tag, cls, text) {
 }
 
 function badge(r) {
-  if (r.answer === 'yes') return el('span', 'badge yes', 'yes');
-  if (r.answer === 'no') return el('span', 'badge no', 'no');
-  if (r.mode === 'choice' && r.choice) return el('span', 'badge choice', r.choice.length > 30 ? r.choice.slice(0, 29) + '…' : r.choice);
+  if (r.choice) return el('span', 'badge choice', r.choice.length > 30 ? r.choice.slice(0, 29) + '…' : r.choice);
   return el('span', 'badge err', r.error ? 'error' : '—');
 }
 
@@ -555,14 +523,13 @@ async function loadTrace(id) {
   const t = await res.json();
   detailEl.replaceChildren();
   detailEl.append(el('div', 'meta', t.ts + ' · ' + t.id));
-  if (t.answer) detailEl.append(el('div', 'answer ' + t.answer, t.answer.toUpperCase()));
-  else if (t.mode === 'choice' && t.choice) detailEl.append(el('div', 'answer choice', t.choice.text));
+  if (t.choice) detailEl.append(el('div', 'answer choice', t.choice.text));
   else detailEl.append(el('div', 'answer err', t.error ? 'ERROR' : '—'));
 
   const kv = el('div', 'kv');
   for (const [k, v] of [
-    ['mode', t.mode || 'binary'],
-    ...(t.mode === 'choice' ? [['choice index', t.choice ? t.choice.index : 'n/a']] : []),
+    ['mode', t.mode || 'choice'],
+    ['choice index', t.choice ? t.choice.index : 'n/a'],
     ['model', (t.route && t.route.model) || t.model || 'n/a'],
     ['provider', (t.route && t.route.provider) || t.provider || 'n/a'],
     ['source', t.answerSource || 'n/a'], ['latency', t.latencyMs + ' ms'],

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T15:34:42.522Z",
+  "generatedAt": "2026-12-27T17:19:30.650Z",
   "service": "krapao_sdm_v1",
   "model": "mistral-5-nano",
   "provider": "custom",
@@ -8,6 +8,11 @@
   "temperature": 0,
   "cases": 48,
   "runs": 2,
+  "mode": "choice",
+  "choices": [
+    "Yes",
+    "No"
+  ],
   "perRun": [
     {
       "run": 1,
@@ -37,16 +42,16 @@
     "reasoning": 0
   },
   "confidence": {
-    "mean": 0.9844791666666657,
+    "mean": 0.976249999999999,
     "present": 96
   },
   "latencyMs": {
-    "mean": 908.4375,
-    "p95": 1777
+    "mean": 820.9895833333334,
+    "p95": 2007
   },
   "tokens": {
-    "in": 25782,
-    "out": 14725
+    "in": 28950,
+    "out": 13815
   },
   "costUsd": 0,
   "categories": {

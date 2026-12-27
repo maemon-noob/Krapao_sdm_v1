@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 — 2026-12-27
+
+- **Breaking:** removed the yes/no binary mode. Multiple choice is now the only decision mode.
+- Removed binary prompt, binary parser (`parseDecision`), `router.decide()`, `--one-word` CLI `decide` command, the binary `answer` fields in results and traces, and the demo mode switch.
+- `POST /v1/choose` is the decision endpoint; `POST /v1/decide` remains only as a choice-only alias (requires `choices`, rejects any `mode` other than `"choice"` with `400 invalid_input`). `POST /v1/chat/completions` now requires `choices`, and `/v1/route` previews with choices.
+- `demo.html` is choice-only (no Yes/No switch); `trading_demo.html` now sends the 50-post `$bitcoin` feed to `/v1/choose` with a 4-choice question; `trading_demo2.html` unchanged (already choice-only).
+- Choice results no longer include the redundant `answer` field — use `choice` + `index`. Responses without `choices` return `400 invalid_choices`; a non-choice `mode` returns `400 invalid_input`.
+- Eval now runs the same 48 labeled cases as 2-choice (`Yes`/`No`) decisions through `router.choose()`: 96/96 correct over 2 runs, 0 flips.
+- Tests updated for choice-only behavior (65 tests).
+
 ## 1.4.0 — 2026-12-27
 
 - Rebuilt `trading_demo2.html` around the multiple-choice mode: instead of two fixed yes/no signals, the page sends the full public BTC snapshot to `POST /v1/choose` with an editable question and an editable list of choices (defaults: Long bitcoin now / Wait for confirmation / Short bitcoin / Stay flat; 2–50 enforced client- and server-side).

@@ -1,8 +1,8 @@
 {
   "name": "krapao_sdm_v1",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Krapao SDM v1 — a Jev-style decision router: context + question in, yes/no or one of up to 50 choices out, one dispatch.",
+  "description": "Krapao SDM v1 — a Jev-style decision router: context + question + 2-50 choices in, one strict pick out, one dispatch.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -32,8 +32,8 @@
     "start": "node dist/cli.js serve",
     "serve": "tsx src/cli.ts serve",
     "models": "tsx src/cli.ts models",
-    "decide": "tsx src/cli.ts decide",
     "choose": "tsx src/cli.ts choose",
+    "route": "tsx src/cli.ts route",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.check.json",

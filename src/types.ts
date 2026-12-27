@@ -32,10 +32,6 @@ export interface ProviderAdapter {
   chat(params: ChatParams): Promise<ChatResult>;
 }
 
-export type Answer = "yes" | "no";
-
-export type DecisionMode = "binary" | "choice";
-
 export interface ChoiceInput {
   context: string;
   question: string;
@@ -45,8 +41,6 @@ export interface ChoiceInput {
 export interface ChoiceResult {
   id: string;
   mode: "choice";
-  /** The chosen choice text — same value as `choice`. */
-  answer: string;
   choice: string;
   /** 0-based index into the submitted `choices` array. */
   index: number;
@@ -66,11 +60,6 @@ export interface ModelSpec {
   contextWindow: number;
 }
 
-export interface DecisionInput {
-  context: string;
-  question: string;
-}
-
 export interface RoutePreview {
   slot: string;
   model: string;
@@ -79,30 +68,19 @@ export interface RoutePreview {
   estPromptTokens: number;
   contextChars: number;
   questionChars: number;
-}
-
-export interface DecisionResult {
-  id: string;
-  mode: "binary";
-  answer: Answer;
-  confidence: number | null;
-  model: string;
-  provider: string;
-  latencyMs: number;
-  usage: TokenUsage;
-  costUsd: number;
+  choiceCount: number;
 }
 
 export interface DecisionTrace {
   id: string;
   ts: string;
-  mode: DecisionMode;
+  mode: "choice";
   input: {
     context: string;
     question: string;
     contextChars: number;
     questionChars: number;
-    choices?: string[];
+    choices: string[];
   };
   route: {
     slot: string;
@@ -120,9 +98,8 @@ export interface DecisionTrace {
     finishReason: string | null;
     usage: TokenUsage;
   };
-  answer: Answer | null;
   answerSource: "content" | "reasoning" | null;
-  /** Set for mode "choice": the picked option and its 0-based index. */
+  /** The picked option and its 0-based index. */
   choice: { text: string; index: number } | null;
   confidence: number | null;
   latencyMs: number;
@@ -133,9 +110,8 @@ export interface DecisionTrace {
 export interface DecisionTraceSummary {
   id: string;
   ts: string;
-  mode: DecisionMode;
+  mode: "choice";
   question: string;
-  answer: Answer | null;
   choice: string | null;
   confidence: number | null;
   model: string;

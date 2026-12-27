@@ -11,50 +11,6 @@ function appWith(env: NodeJS.ProcessEnv = {}) {
 }
 
 describe("HTTP API", () => {
-  it("POST /v1/decide returns yes/no and keeps a trace", async () => {
-    const { app } = appWith();
-    const res = await app.request("/v1/decide", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        context: "The warehouse closes at 18:00. The shipment arrived at 16:40.",
-        question: "Did the shipment arrive before close?",
-      }),
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { answer: string; id: string; confidence: number };
-    expect(body.answer).toBe("yes");
-    expect(typeof body.confidence).toBe("number");
-    expect(body.id).toMatch(/^sdm-/);
-
-    const traceRes = await app.request(`/v1/traces/${body.id}`);
-    expect(traceRes.status).toBe(200);
-    const trace = (await traceRes.json()) as { prompt: { system: string }; raw: { reasoning: string } };
-    expect(trace.prompt.system).toContain("binary decision model");
-    expect(trace.raw.reasoning.length).toBeGreaterThan(0);
-  });
-
-  it("POST /v1/decide returns no for a negative case", async () => {
-    const { app } = appWith();
-    const res = await app.request("/v1/decide", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context: "MOCK-NO", question: "Is it true?" }),
-    });
-    expect(((await res.json()) as { answer: string }).answer).toBe("no");
-  });
-
-  it("rejects invalid /v1/decide input", async () => {
-    const { app } = appWith();
-    const res = await app.request("/v1/decide", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context: "x", question: "   " }),
-    });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_input");
-  });
-
   it("POST /v1/choose picks exactly one supplied choice and traces the list", async () => {
     const { app } = appWith();
     const res = await app.request("/v1/choose", {
@@ -70,14 +26,12 @@ describe("HTTP API", () => {
     const body = (await res.json()) as {
       id: string;
       mode: string;
-      answer: string;
       choice: string;
       index: number;
       confidence: number;
     };
     expect(body.mode).toBe("choice");
     expect(body.choice).toBe("Red");
-    expect(body.answer).toBe("Red");
     expect(body.index).toBe(0);
     expect(typeof body.confidence).toBe("number");
 
@@ -94,7 +48,7 @@ describe("HTTP API", () => {
     expect(trace.choice).toEqual({ text: "Red", index: 0 });
   });
 
-  it("/v1/decide supports explicit choice mode and infers it from choices", async () => {
+  it("/v1/decide is a choice-only alias and rejects binary mode", async () => {
     const { app } = appWith();
     const post = (payload: Record<string, unknown>) =>
       app.request("/v1/decide", {
@@ -102,19 +56,29 @@ describe("HTTP API", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-    const explicit = await post({ mode: "choice", context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
+    const ok = await post({ context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { mode: string; choice: string; index: number };
+    expect(body.mode).toBe("choice");
+    expect(body.choice).toBe("Alpha");
+    expect(body.index).toBe(0);
+
+    const explicit = await post({
+      mode: "choice",
+      context: "c",
+      question: "Pick?",
+      choices: ["Alpha", "Beta"],
+    });
     expect(explicit.status).toBe(200);
     expect(((await explicit.json()) as { choice: string }).choice).toBe("Alpha");
 
-    const inferred = await post({ context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
-    expect(inferred.status).toBe(200);
-    const inferredBody = (await inferred.json()) as { mode: string; choice: string; index: number };
-    expect(inferredBody.mode).toBe("choice");
-    expect(inferredBody.choice).toBe("Alpha");
-    expect(inferredBody.index).toBe(0);
+    const noChoices = await post({ context: "c", question: "Pick?" });
+    expect(noChoices.status).toBe(400);
+    expect(((await noChoices.json()) as { error: { code: string } }).error.code).toBe("invalid_choices");
 
-    const binary = await post({ context: "c", question: "Yes?" });
-    expect(((await binary.json()) as { mode: string }).mode).toBe("binary");
+    const binary = await post({ mode: "binary", context: "c", question: "Pick?", choices: ["Alpha", "Beta"] });
+    expect(binary.status).toBe(400);
+    expect(((await binary.json()) as { error: { code: string } }).error.code).toBe("invalid_input");
   });
 
   it("rejects invalid choice requests over HTTP", async () => {
@@ -133,8 +97,10 @@ describe("HTTP API", () => {
     expect(await code(await post("/v1/choose", { context: "c", question: "q?", choices: ["a", "a"] }))).toBe("invalid_choices");
     expect(await code(await post("/v1/choose", { context: "c", question: "q?" }))).toBe("invalid_choices");
     expect(await code(await post("/v1/choose", { context: "c", question: "q?", choices: ["a", "b", "c"].slice(0, 2).concat("") }))).toBe("invalid_choices");
+    expect(await code(await post("/v1/decide", { context: "c", question: "q?" }))).toBe("invalid_choices");
     expect(await code(await post("/v1/decide", { mode: "binary", context: "c", question: "q?", choices: ["a", "b"] }))).toBe("invalid_input");
     expect(await code(await post("/v1/decide", { mode: "ranked", context: "c", question: "q?", choices: ["a", "b"] }))).toBe("invalid_input");
+    expect((await post("/v1/decide", { context: "c", question: "q?", choices: ["a", "b"] })).status).toBe(200);
 
     const fifty = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1}`);
     expect((await post("/v1/choose", { context: "c", question: "q?", choices: fifty })).status).toBe(200);
@@ -145,15 +111,16 @@ describe("HTTP API", () => {
     const res = await app.request("/v1/route", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context: "ctx", question: "Is ctx ctx?" }),
+      body: JSON.stringify({ context: "ctx", question: "Pick one?", choices: ["A", "B"] }),
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { model: string; provider: string };
+    const body = (await res.json()) as { model: string; provider: string; choiceCount: number };
     expect(body.model).toBe("mistral-5-nano");
+    expect(body.choiceCount).toBe(2);
     expect(runtime.router.traces.size()).toBe(0);
   });
 
-  it("OpenAI-compatible chat completions returns one word", async () => {
+  it("chat completions requires choices", async () => {
     const { app } = appWith();
     const res = await app.request("/v1/chat/completions", {
       method: "POST",
@@ -166,17 +133,8 @@ describe("HTTP API", () => {
         ],
       }),
     });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      object: string;
-      choices: { message: { content: string } }[];
-      usage: { total_tokens: number };
-      model: string;
-    };
-    expect(body.object).toBe("chat.completion");
-    expect(body.choices[0]!.message.content).toBe("yes");
-    expect(body.model).toBe("mistral-5-nano");
-    expect(body.usage.total_tokens).toBeGreaterThan(0);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_choices");
   });
 
   it("chat completions accepts explicit context+question fields", async () => {
@@ -186,13 +144,23 @@ describe("HTTP API", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: "krapao_sdm_v1",
-        context: "MOCK-NO",
-        question: "Is it true?",
+        context: "c",
+        question: "Pick one?",
+        choices: ["Alpha", "Beta"],
         messages: [{ role: "user", content: "ignored when fields present" }],
       }),
     });
-    const body = (await res.json()) as { choices: { message: { content: string } }[] };
-    expect(body.choices[0]!.message.content).toBe("no");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      object: string;
+      choices: { message: { content: string } }[];
+      usage: { total_tokens: number };
+      model: string;
+    };
+    expect(body.object).toBe("chat.completion");
+    expect(body.choices[0]!.message.content).toBe("Alpha");
+    expect(body.model).toBe("mistral-5-nano");
+    expect(body.usage.total_tokens).toBeGreaterThan(0);
   });
 
   it("chat completions accepts choices and returns the picked choice", async () => {
@@ -256,10 +224,10 @@ describe("HTTP API", () => {
     const { app } = appWith({ SDM_API_KEYS: "secret-key" });
     expect((await app.request("/healthz")).status).toBe(200);
     expect((await app.request("/v1/models")).status).toBe(401);
-    const ok = await app.request("/v1/decide", {
+    const ok = await app.request("/v1/choose", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer secret-key" },
-      body: JSON.stringify({ context: "c", question: "q?" }),
+      body: JSON.stringify({ context: "c", question: "q?", choices: ["a", "b"] }),
     });
     expect(ok.status).toBe(200);
   });
@@ -284,22 +252,27 @@ describe("HTTP API", () => {
     const html = await res.text();
     expect(html).toContain('id="context"');
     expect(html).toContain('id="question"');
-    expect(html).toContain("/v1/decide");
-    expect(html).toContain("/v1/choose");
-    expect(html).toContain("Multiple choice");
     expect(html).toContain('id="choices"');
+    expect(html).toContain("/v1/choose");
+    expect(html).not.toContain("/v1/decide");
+    expect(html).toContain("Pick one");
+    expect(html).not.toContain("Yes / No");
     const redirect = await app.request("/demo");
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe("/demo.html");
   });
 
-  it("serves the trading demo page with the long-bitcoin question", async () => {
+  it("serves the trading demo page with the multiple-choice question", async () => {
     const { app } = appWith();
     const res = await app.request("/trading_demo.html");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
-    expect(html).toContain("should I long bitcoin");
+    expect(html).toContain("What should I do about bitcoin?");
+    expect(html).toContain("Long bitcoin now");
+    expect(html).toContain("/v1/choose");
+    expect(html).not.toContain("/v1/decide");
+    expect(html).not.toContain("should I long bitcoin");
     expect(html).toContain("/v1/feed/bitcoin");
     expect(html).toContain("POLL_MS = 30000");
     expect(html).toContain('id="tweets"');
@@ -405,16 +378,18 @@ describe("HTTP API", () => {
     expect(redirect.headers.get("location")).toBe("/trading_demo2.html");
   });
 
-  it("validates reasoning_effort on /v1/decide", async () => {
+  it("validates reasoning_effort on /v1/decide and /v1/choose", async () => {
     const { app } = appWith();
-    const call = (effort: unknown) =>
-      app.request("/v1/decide", {
+    const call = (path: string, effort: unknown) =>
+      app.request(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ context: "c", question: "q?", reasoning_effort: effort }),
+        body: JSON.stringify({ context: "c", question: "q?", choices: ["a", "b"], reasoning_effort: effort }),
       });
-    expect((await call("low")).status).toBe(200);
-    expect((await call("ultra")).status).toBe(400);
+    expect((await call("/v1/choose", "low")).status).toBe(200);
+    expect((await call("/v1/choose", "ultra")).status).toBe(400);
+    expect((await call("/v1/decide", "low")).status).toBe(200);
+    expect((await call("/v1/decide", "ultra")).status).toBe(400);
   });
 
   it("exposes a mock indicator on /healthz", async () => {

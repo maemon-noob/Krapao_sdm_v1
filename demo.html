@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Krapao SDM v1 — yes / no or multiple choice</title>
+<title>Krapao SDM v1 — multiple-choice decision</title>
 <style>
   :root {
     --bg: #0b0d0e;
@@ -13,7 +13,6 @@
     --ink: #e8f0ef;
     --dim: #8fa2a0;
     --mint: #35ffd5;
-    --red: #ff6b6b;
     --amber: #ffc107;
   }
   * { box-sizing: border-box; }
@@ -50,22 +49,6 @@
     display: grid;
     gap: 14px;
   }
-  .mode-switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .mode-label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
-  .mode-btn {
-    background: var(--panel-2);
-    color: var(--dim);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 6px 12px;
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0;
-    cursor: pointer;
-  }
-  .mode-btn:hover { color: var(--ink); filter: none; }
-  .mode-btn.active { background: rgba(53,255,213,.12); color: var(--mint); border-color: var(--mint); }
   label { display: grid; gap: 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
   .counter { color: var(--dim); font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 400; }
   textarea, input[type="text"] {
@@ -127,8 +110,6 @@
     letter-spacing: -.02em;
     line-height: 1;
   }
-  .answer.yes { color: var(--mint); }
-  .answer.no { color: var(--red); }
   .answer.choice { font-size: 30px; line-height: 1.25; letter-spacing: 0; color: var(--mint); word-break: break-word; }
   .answer.wait { font-size: 26px; color: var(--dim); letter-spacing: 0; }
   .answer.error { color: var(--amber); font-size: 28px; }
@@ -153,7 +134,6 @@
   .error-card { border-color: rgba(255,193,7,.35); }
   @media (max-width: 520px) {
     body { padding: 18px 12px 36px; }
-    .answer { font-size: 42px; }
     .answer.choice { font-size: 24px; }
     .pill { margin-left: 0; }
   }
@@ -163,33 +143,25 @@
 <main>
   <header>
     <h1>Krapao <b>SDM</b> v1</h1>
-    <span class="sub">context + question → yes / no, or pick 1 of up to 50 choices</span>
+    <span class="sub">context + question + your own choices (2–50) → picks exactly one</span>
     <span class="pill" id="status">connecting…</span>
   </header>
 
   <form id="decide-form" autocomplete="off">
-    <div class="mode-switch" role="group" aria-label="Decision mode">
-      <span class="mode-label">Mode</span>
-      <button type="button" class="mode-btn active" id="modeBinary" aria-pressed="true">Yes / No</button>
-      <button type="button" class="mode-btn" id="modeChoice" aria-pressed="false">Multiple choice</button>
-    </div>
-
     <label for="context">Context
       <textarea id="context" name="context" rows="5" placeholder="The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday."></textarea>
     </label>
     <label for="question">Question
-      <input id="question" name="question" type="text" placeholder="Did the shipment arrive before the warehouse closed?" />
+      <input id="question" name="question" type="text" placeholder="What should happen to the shipment today?" />
     </label>
-    <div id="choicesWrap" hidden>
-      <label for="choices">Choices — one per line (2–50, max 500 chars each)
-        <span class="counter" id="choicesCount">0 / 50</span>
-        <textarea id="choices" name="choices" rows="8" placeholder="Long bitcoin now&#10;Wait for confirmation&#10;Short bitcoin&#10;Stay flat"></textarea>
-      </label>
-    </div>
+    <label for="choices">Choices — one per line (2–50, max 500 chars each)
+      <span class="counter" id="choicesCount">0 / 50</span>
+      <textarea id="choices" name="choices" rows="8" placeholder="Send it out for delivery&#10;Hold until tomorrow morning&#10;Return to sender"></textarea>
+    </label>
     <div class="row">
-      <button type="submit" id="submit">Decide</button>
+      <button type="submit" id="submit">Pick one</button>
       <button type="button" class="example" id="example">Try an example</button>
-      <span class="hint" id="hint">One JSON decision: <b>yes</b> or <b>no</b>.</span>
+      <span class="hint" id="hint">Picks exactly <b>one</b> of your choices.</span>
     </div>
   </form>
 
@@ -212,11 +184,8 @@
 const form = document.getElementById('decide-form');
 const contextEl = document.getElementById('context');
 const questionEl = document.getElementById('question');
-const choicesWrap = document.getElementById('choicesWrap');
 const choicesEl = document.getElementById('choices');
 const choicesCount = document.getElementById('choicesCount');
-const modeBinaryBtn = document.getElementById('modeBinary');
-const modeChoiceBtn = document.getElementById('modeChoice');
 const submitEl = document.getElementById('submit');
 const resultEl = document.getElementById('result');
 const answerEl = document.getElementById('answer');
@@ -225,21 +194,13 @@ const askedEl = document.getElementById('asked');
 const whyEl = document.getElementById('why');
 const reasoningEl = document.getElementById('reasoning');
 const statusEl = document.getElementById('status');
-const hintEl = document.getElementById('hint');
 
-const EXAMPLES = {
-  binary: {
-    context: 'The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.',
-    question: 'Did the shipment arrive before the warehouse closed?',
-  },
-  choice: {
-    context: 'Bitcoin trades about 60% below its all-time high. The Fear & Greed Index is 16 (Extreme Fear). Perpetual funding is slightly negative and open interest has been falling. Momentum is weak but the market is oversold.',
-    question: 'Which stance fits this data best?',
-    choices: 'Long bitcoin now\nWait for confirmation\nShort bitcoin\nStay flat',
-  },
+const EXAMPLE = {
+  context: 'Bitcoin trades about 60% below its all-time high. The Fear & Greed Index is 16 (Extreme Fear). Perpetual funding is slightly negative and open interest has been falling. Momentum is weak but the market is oversold.',
+  question: 'Which stance fits this data best?',
+  choices: 'Long bitcoin now\nWait for confirmation\nShort bitcoin\nStay flat',
 };
 
-let mode = 'binary';
 let requestCounter = 0;
 
 function readChoices() {
@@ -255,48 +216,22 @@ function updateChoicesCounter() {
   choicesCount.style.color = n > 50 || (n > 0 && n < 2) ? 'var(--amber)' : '';
 }
 
-function updateSubmitLabel() {
-  submitEl.textContent = mode === 'choice' ? 'Pick one' : 'Decide';
-}
-
-function setMode(next) {
-  mode = next;
-  const isChoice = mode === 'choice';
-  modeBinaryBtn.classList.toggle('active', !isChoice);
-  modeChoiceBtn.classList.toggle('active', isChoice);
-  modeBinaryBtn.setAttribute('aria-pressed', String(!isChoice));
-  modeChoiceBtn.setAttribute('aria-pressed', String(isChoice));
-  choicesWrap.hidden = !isChoice;
-  questionEl.placeholder = isChoice
-    ? 'Which option should I pick?'
-    : 'Did the shipment arrive before the warehouse closed?';
-  hintEl.innerHTML = isChoice
-    ? 'Picks exactly <b>one</b> of your choices (2–50).'
-    : 'One JSON decision: <b>yes</b> or <b>no</b>.';
-  updateSubmitLabel();
-}
-
-modeBinaryBtn.addEventListener('click', () => setMode('binary'));
-modeChoiceBtn.addEventListener('click', () => setMode('choice'));
 choicesEl.addEventListener('input', updateChoicesCounter);
+updateChoicesCounter();
 
 document.getElementById('example').addEventListener('click', () => {
-  const ex = mode === 'choice' ? EXAMPLES.choice : EXAMPLES.binary;
-  contextEl.value = ex.context;
-  questionEl.value = ex.question;
-  if (mode === 'choice') {
-    choicesEl.value = ex.choices;
-    updateChoicesCounter();
-  }
+  contextEl.value = EXAMPLE.context;
+  questionEl.value = EXAMPLE.question;
+  choicesEl.value = EXAMPLE.choices;
+  updateChoicesCounter();
   resultEl.classList.remove('show');
   questionEl.focus();
 });
 questionEl.focus();
-updateChoicesCounter();
 
 function setLoading(loading) {
   submitEl.disabled = loading;
-  submitEl.textContent = loading ? (mode === 'choice' ? 'Choosing…' : 'Deciding…') : (mode === 'choice' ? 'Pick one' : 'Decide');
+  submitEl.textContent = loading ? 'Choosing…' : 'Pick one';
 }
 
 function showError(message) {
@@ -320,22 +255,13 @@ function metaItem(label, value) {
 function showResult(data, question, requestedChoices) {
   document.getElementById('card').classList.remove('error-card');
   metaEl.replaceChildren();
-  if (data.mode === 'choice') {
-    answerEl.textContent = String(data.choice || '');
-    answerEl.className = 'answer choice';
-    metaEl.append(metaItem('model', data.model || '—'));
-    metaEl.append(metaItem('provider', data.provider || '—'));
-    if (data.confidence != null) metaEl.append(metaItem('confidence', Math.round(data.confidence * 100) + '%'));
-    metaEl.append(metaItem('picked', '#' + (Number(data.index) + 1) + ' of ' + requestedChoices.length));
-    metaEl.append(metaItem('latency', data.latencyMs + ' ms'));
-  } else {
-    answerEl.textContent = String(data.answer || '').toUpperCase();
-    answerEl.className = 'answer ' + (data.answer === 'yes' ? 'yes' : 'no');
-    metaEl.append(metaItem('model', data.model || '—'));
-    metaEl.append(metaItem('provider', data.provider || '—'));
-    if (data.confidence != null) metaEl.append(metaItem('confidence', Math.round(data.confidence * 100) + '%'));
-    metaEl.append(metaItem('latency', data.latencyMs + ' ms'));
-  }
+  answerEl.textContent = String(data.choice || '');
+  answerEl.className = 'answer choice';
+  metaEl.append(metaItem('model', data.model || '—'));
+  metaEl.append(metaItem('provider', data.provider || '—'));
+  if (data.confidence != null) metaEl.append(metaItem('confidence', Math.round(data.confidence * 100) + '%'));
+  metaEl.append(metaItem('picked', '#' + (Number(data.index) + 1) + ' of ' + requestedChoices.length));
+  metaEl.append(metaItem('latency', data.latencyMs + ' ms'));
   askedEl.replaceChildren();
   const q = document.createElement('q');
   q.textContent = question;
@@ -365,35 +291,30 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const context = contextEl.value;
   const question = questionEl.value.trim();
-  let choices = [];
-  if (mode === 'choice') {
-    choices = readChoices();
-    if (choices.length < 2 || choices.length > 50) {
-      showError('Enter between 2 and 50 choices, one per line.');
-      choicesEl.focus();
-      return;
-    }
-    if (choices.some((c) => c.length > 500)) {
-      showError('Each choice must be 500 characters or fewer.');
-      choicesEl.focus();
-      return;
-    }
-  }
+  const choices = readChoices();
   if (!question) {
     showError('Enter a question first.');
     questionEl.focus();
     return;
   }
+  if (choices.length < 2 || choices.length > 50) {
+    showError('Enter between 2 and 50 choices, one per line.');
+    choicesEl.focus();
+    return;
+  }
+  if (choices.some((c) => c.length > 500)) {
+    showError('Each choice must be 500 characters or fewer.');
+    choicesEl.focus();
+    return;
+  }
 
-  const endpoint = mode === 'choice' ? '/v1/choose' : '/v1/decide';
-  const payload = mode === 'choice' ? { context, question, choices } : { context, question };
   const mine = ++requestCounter;
   setLoading(true);
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetch('/v1/choose', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ context, question, choices }),
     });
     let data = null;
     try { data = await res.json(); } catch { /* non-JSON error */ }
@@ -405,7 +326,7 @@ form.addEventListener('submit', async (event) => {
     showResult(data, question, choices);
     if (data.id) loadReasoning(data.id);
   } catch (error) {
-    if (mine === requestCounter) showError('Could not reach ' + endpoint + ': ' + (error?.message || 'network error'));
+    if (mine === requestCounter) showError('Could not reach /v1/choose: ' + (error?.message || 'network error'));
   } finally {
     if (mine === requestCounter) setLoading(false);
   }

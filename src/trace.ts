@@ -39,7 +39,6 @@ export class TraceStore {
         ts: t.ts,
         mode: t.mode,
         question: t.input.question,
-        answer: t.answer,
         choice: t.choice?.text ?? null,
         confidence: t.confidence,
         model: t.route.model,

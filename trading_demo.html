@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Krapao SDM v1 — $bitcoin long/short signal demo</title>
+<title>Krapao SDM v1 — $bitcoin stance demo</title>
 <style>
   :root {
     --bg: #0b0d0e;
@@ -88,8 +88,7 @@
     line-height: 1.05;
     margin: 6px 0 4px;
   }
-  .answer.yes { color: var(--mint); }
-  .answer.no { color: var(--red); }
+  .answer.choice { color: var(--mint); font-size: 30px; line-height: 1.25; letter-spacing: 0; word-break: break-word; }
   .answer.wait { color: var(--dim); font-size: 26px; font-weight: 600; letter-spacing: 0; }
   .answer.error { color: var(--amber); font-size: 30px; }
   .meta { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--dim); font-size: 12px; }
@@ -152,7 +151,7 @@
 <main>
   <header>
     <h1>Krapao <b>SDM</b> v1 · $bitcoin demo</h1>
-    <span class="sub">latest 50 X posts → should I long bitcoin → yes / no</span>
+    <span class="sub">latest 50 X posts → multiple choice → one pick</span>
     <span class="pill" id="status">connecting…</span>
   </header>
 
@@ -177,7 +176,8 @@
     <aside class="decision-col">
       <section class="card" id="decisionCard">
         <h2 class="card-title">Decision</h2>
-        <p class="question">Question: <q id="questionText">should I long bitcoin</q></p>
+        <p class="question">Question: <q id="questionText">What should I do about bitcoin?</q></p>
+        <p class="question" style="margin-top:4px;">Choices: <span id="choicesText"></span></p>
         <div class="answer wait" id="answer">…</div>
         <div class="meta" id="decisionMeta"></div>
         <div class="ask-meta" id="decisionNote">Waiting for the first feed…</div>
@@ -194,8 +194,8 @@
       <section class="card">
         <h2 class="card-title">How this works</h2>
         <div class="meta" style="display:grid; gap:6px;">
-          <span>Every <b>30s</b> the page fetches <b>/v1/feed/bitcoin</b> (latest 50 posts matching <b>$bitcoin</b> from active X accounts), then asks <b>Krapao SDM</b>: <b>“should I long bitcoin”</b>.</span>
-          <span>The answer is a single <b>yes</b> or <b>no</b>, decided only from the fetched posts.</span>
+          <span>Every <b>30s</b> the page fetches <b>/v1/feed/bitcoin</b> (latest 50 posts matching <b>$bitcoin</b> from active X accounts), then sends the posts and a fixed question + choices to <b>Krapao SDM</b> (<b>/v1/choose</b>).</span>
+          <span>The model picks exactly <b>one</b> of the four choices: Long bitcoin now, Wait for confirmation, Short bitcoin, or Stay flat — decided only from the fetched posts.</span>
           <span>Feed is cached up to <b>2 min</b> server-side to stay within X guest rate limits.</span>
         </div>
       </section>
@@ -204,7 +204,8 @@
 </main>
 
 <script>
-const QUESTION = "should I long bitcoin";
+const QUESTION = "What should I do about bitcoin?";
+const CHOICES = ["Long bitcoin now", "Wait for confirmation", "Short bitcoin", "Stay flat"];
 const POLL_MS = 30000;
 
 const $ = (id) => document.getElementById(id);
@@ -334,14 +335,15 @@ function buildContext(payload) {
 }
 
 function renderDecision(data, question, context) {
-  answerEl.textContent = String(data.answer || "").toUpperCase();
-  answerEl.className = "answer " + (data.answer === "yes" ? "yes" : "no");
+  answerEl.textContent = String(data.choice || "");
+  answerEl.className = "answer choice";
   metaEl.replaceChildren();
   metaEl.append(metaItem("model", data.model || "–"));
   if (data.confidence != null) metaEl.append(metaItem("confidence", Math.round(data.confidence * 100) + "%"));
+  if (Number.isFinite(Number(data.index))) metaEl.append(metaItem("picked", "#" + (Number(data.index) + 1) + " of " + CHOICES.length));
   metaEl.append(metaItem("latency", data.latencyMs + " ms"));
   metaEl.append(metaItem("decided", new Date().toLocaleTimeString([], { hour12: false })));
-  noteEl.textContent = "Question sent: “" + question + "” · context " + context.length.toLocaleString() + " chars";
+  noteEl.textContent = "Question sent: “" + question + "” · " + CHOICES.length + " choices · context " + context.length.toLocaleString() + " chars";
   decisionErrorEl.classList.remove("show");
   decisionCard.classList.remove("error");
   contextPreviewEl.textContent = context;
@@ -393,13 +395,13 @@ async function pollOnce() {
 
   const context = buildContext(payload);
   const seq = ++decisionSeq;
-  setPhase("asking: should I long bitcoin…", true);
+  setPhase("asking: what should I do about bitcoin…", true);
   showError(decisionErrorEl, "");
   try {
-    const res = await fetch("/v1/decide", {
+    const res = await fetch("/v1/choose", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context, question: QUESTION }),
+      body: JSON.stringify({ context, question: QUESTION, choices: CHOICES }),
     });
     let data = null;
     try { data = await res.json(); } catch { /* non-JSON */ }
@@ -453,6 +455,7 @@ setInterval(() => {
 }, 250);
 
 questionText.textContent = QUESTION;
+document.getElementById("choicesText").textContent = CHOICES.join(" · ");
 refreshStatus();
 loop();
 </script>

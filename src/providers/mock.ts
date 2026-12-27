@@ -18,18 +18,14 @@ export class MockProvider implements ProviderAdapter {
     raw: unknown;
   }> {
     const joined = params.messages.map((m) => m.content).join("\n");
-    let text: string;
-    if (joined.includes("CHOICES:")) {
-      const after = joined.slice(joined.indexOf("CHOICES:") + "CHOICES:".length);
-      const choices = [...after.matchAll(/^\s*\d+\.\s+(.+)$/gm)].map((m) => m[1]!.trim());
-      const preferred = joined.includes("MOCK-PICK-LAST")
-        ? choices[choices.length - 1]
-        : (choices.find((c) => c.toLowerCase().includes("mock-pick")) ?? choices[0] ?? "choice");
-      text = JSON.stringify({ choice: preferred, confidence: 0.9 });
-    } else {
-      const answer = joined.includes("MOCK-NO") ? "NO" : "YES";
-      text = JSON.stringify({ answer, confidence: answer === "YES" ? 0.9 : 0.85 });
-    }
+    const after = joined.includes("CHOICES:")
+      ? joined.slice(joined.indexOf("CHOICES:") + "CHOICES:".length)
+      : "";
+    const choices = [...after.matchAll(/^\s*\d+\.\s+(.+)$/gm)].map((m) => m[1]!.trim());
+    const preferred = joined.includes("MOCK-PICK-LAST")
+      ? choices[choices.length - 1]
+      : (choices.find((c) => c.toLowerCase().includes("mock-pick")) ?? choices[0] ?? "choice");
+    const text = JSON.stringify({ choice: preferred, confidence: 0.9 });
     return {
       text,
       reasoning: "mock decider",

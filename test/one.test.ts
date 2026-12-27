@@ -42,8 +42,8 @@ async function startServer(
 }
 
 const messages = [
-  { role: "system" as const, content: "decide" },
-  { role: "user" as const, content: "context+question" },
+  { role: "system" as const, content: "choose" },
+  { role: "user" as const, content: "context+question+choices" },
 ];
 
 let active: Recorder | null = null;
@@ -61,7 +61,7 @@ describe("one dispatch transport", () => {
           model: "mistral-5-nano",
           choices: [
             {
-              message: { content: '{"answer":"YES","confidence":0.9}', reasoning_content: "thinking" },
+              message: { content: '{"choice":"A","confidence":0.9}', reasoning_content: "thinking" },
               finish_reason: "stop",
             },
           ],
@@ -82,7 +82,7 @@ describe("one dispatch transport", () => {
       reasoningEffort: "low",
     });
     expect(active.requests).toBe(1);
-    expect(result.text).toContain('"YES"');
+    expect(result.text).toContain('"choice":"A"');
     expect(result.reasoning).toBe("thinking");
     expect(result.usage).toEqual({ in: 120, out: 30 });
     expect(active.lastBody).toMatchObject({

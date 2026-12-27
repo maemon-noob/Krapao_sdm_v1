@@ -1,8 +1,9 @@
 /**
  * Live labeled evaluation for Krapao_sdm_v1 through the real DecisionRouter.
  *
- * Reads eval/cases.json (48 balanced yes/no decisions), sends each
- * context+question through createRuntime()->router.decide() against the
+ * Krapao SDM is multiple-choice only. Reads eval/cases.json (48 balanced
+ * yes/no-label decisions) and sends each case through
+ * createRuntime()->router.choose() with choices ["Yes", "No"] against the
  * configured model (default: mistral-5-nano via the `custom` provider from
  * /root/workspace/krapao_v1/env.registry), and writes:
  *
@@ -44,6 +45,7 @@ for (const c of cases) {
 
 const runs = Math.max(1, Number(process.env.RUNS ?? 1));
 const concurrency = Math.max(1, Math.min(8, Number(process.env.CONCURRENCY ?? 3)));
+const CHOICES = ["Yes", "No"];
 const allowMock = process.env.ALLOW_MOCK === "yes";
 const { config, router } = createRuntime(env);
 if (router.provider.name === "mock" && !allowMock) {
@@ -91,14 +93,16 @@ for (let run = 1; run <= runs; run++) {
       queue(async () => {
         const started = Date.now();
         try {
-          const { result, trace } = await router.decide({ context: c.context, question: c.question });
+          const { result, trace } = await router.choose({ context: c.context, question: c.question, choices: CHOICES });
+          const answer = result.choice.toLowerCase();
           return {
             run,
             id: c.id,
             category: c.category,
             expected: c.expected,
-            answer: result.answer,
-            correct: result.answer === c.expected,
+            answer,
+            choiceIndex: result.index,
+            correct: answer === c.expected,
             confidence: result.confidence,
             answerSource: trace.answerSource,
             latencyMs: result.latencyMs,
@@ -202,6 +206,8 @@ const summary = {
   temperature: config.temperature,
   cases: cases.length,
   runs,
+  mode: "choice",
+  choices: CHOICES,
   perRun,
   accuracy: mean(perRun.map((r) => r.accuracy)),
   errors: rows.filter((r) => r.error).length,
@@ -247,7 +253,7 @@ const summary = {
 fs.writeFileSync(`${root}/summary.json`, JSON.stringify(summary, null, 2) + "\n");
 
 console.log("");
-console.log(`${model} via ${provider} (${router.provider.name}) — ${cases.length} cases x ${runs} run(s)`);
+console.log(`${model} via ${provider} (${router.provider.name}) — multiple-choice (${CHOICES.join("/")}) ${cases.length} cases x ${runs} run(s)`);
 console.log(`accuracy: ${(summary.accuracy * 100).toFixed(1)}% (${perRun.map((r) => `${r.correct}/${r.n}`).join(", ")})`);
 console.log(`labels: expected yes/no ${summary.expectedBalance.yes}/${summary.expectedBalance.no}; predicted ${summary.predicted.yes}/${summary.predicted.no}`);
 console.log(`source: content ${summary.answerSource.content}, reasoning-fallback ${summary.answerSource.reasoning}`);
