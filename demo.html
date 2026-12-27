@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Krapao SDM v1 — yes / no decision</title>
+<style>
+  :root {
+    --bg: #0b0d0e;
+    --panel: #14181a;
+    --panel-2: #101416;
+    --line: #263033;
+    --ink: #e8f0ef;
+    --dim: #8fa2a0;
+    --mint: #35ffd5;
+    --red: #ff6b6b;
+    --amber: #ffc107;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(900px 500px at 50% -10%, #12201f 0%, var(--bg) 60%);
+    color: var(--ink);
+    font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 48px;
+  }
+  main { width: 100%; max-width: 760px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 b { color: var(--mint); font-weight: 700; }
+  .sub { color: var(--dim); font-size: 12px; }
+  .pill {
+    margin-left: auto;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 10px;
+    color: var(--dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .pill.mock { color: var(--amber); border-color: rgba(255,193,7,.4); }
+  form {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+    display: grid;
+    gap: 14px;
+  }
+  label { display: grid; gap: 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  textarea, input[type="text"] {
+    width: 100%;
+    resize: vertical;
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 11px 12px;
+    font: inherit;
+    line-height: 1.5;
+    outline: none;
+  }
+  textarea { min-height: 120px; }
+  textarea:focus, input[type="text"]:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(53,255,213,.14); }
+  .row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  button {
+    background: var(--mint);
+    color: #05221c;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 22px;
+    font: inherit;
+    font-weight: 700;
+    letter-spacing: .04em;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: .55; cursor: wait; }
+  .example {
+    background: none;
+    border: 0;
+    color: var(--dim);
+    padding: 0;
+    font: inherit;
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .example:hover { color: var(--ink); filter: none; }
+  .hint { color: var(--dim); font-size: 12px; }
+
+  #result { margin-top: 18px; display: none; }
+  #result.show { display: block; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .answer-line { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .answer {
+    font-size: 54px;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    line-height: 1;
+  }
+  .answer.yes { color: var(--mint); }
+  .answer.no { color: var(--red); }
+  .answer.error { color: var(--amber); font-size: 28px; }
+  .meta { color: var(--dim); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .asked { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+  .asked q { color: var(--ink); quotes: '"' '"'; }
+  details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  summary { cursor: pointer; color: var(--dim); font-size: 12px; user-select: none; }
+  summary:hover { color: var(--ink); }
+  pre {
+    margin: 10px 0 0;
+    padding: 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .error-card { border-color: rgba(255,193,7,.35); }
+  @media (max-width: 520px) {
+    body { padding: 18px 12px 36px; }
+    .answer { font-size: 42px; }
+    .pill { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Krapao <b>SDM</b> v1</h1>
+    <span class="sub">context + question → yes / no</span>
+    <span class="pill" id="status">connecting…</span>
+  </header>
+
+  <form id="decide-form" autocomplete="off">
+    <label for="context">Context
+      <textarea id="context" name="context" rows="5" placeholder="The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday."></textarea>
+    </label>
+    <label for="question">Question
+      <input id="question" name="question" type="text" placeholder="Did the shipment arrive before the warehouse closed?" />
+    </label>
+    <div class="row">
+      <button type="submit" id="submit">Decide</button>
+      <button type="button" class="example" id="example">Try an example</button>
+      <span class="hint">One JSON decision: <b>yes</b> or <b>no</b>.</span>
+    </div>
+  </form>
+
+  <section id="result" aria-live="polite">
+    <div class="card" id="card">
+      <div class="answer-line">
+        <div class="answer" id="answer">—</div>
+      </div>
+      <div class="meta" id="meta"></div>
+      <div class="asked" id="asked"></div>
+      <details id="why" hidden>
+        <summary>Show model reasoning</summary>
+        <pre id="reasoning"></pre>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script>
+const form = document.getElementById('decide-form');
+const contextEl = document.getElementById('context');
+const questionEl = document.getElementById('question');
+const submitEl = document.getElementById('submit');
+const resultEl = document.getElementById('result');
+const answerEl = document.getElementById('answer');
+const metaEl = document.getElementById('meta');
+const askedEl = document.getElementById('asked');
+const whyEl = document.getElementById('why');
+const reasoningEl = document.getElementById('reasoning');
+const statusEl = document.getElementById('status');
+
+const EXAMPLE = {
+  context: 'The warehouse closes at 18:00 on weekdays. The shipment arrived at 16:40 on Tuesday.',
+  question: 'Did the shipment arrive before the warehouse closed?',
+};
+
+document.getElementById('example').addEventListener('click', () => {
+  contextEl.value = EXAMPLE.context;
+  questionEl.value = EXAMPLE.question;
+  resultEl.classList.remove('show');
+  questionEl.focus();
+});
+questionEl.focus();
+
+let requestCounter = 0;
+
+function setLoading(loading) {
+  submitEl.disabled = loading;
+  submitEl.textContent = loading ? 'Deciding…' : 'Decide';
+}
+
+function showError(message) {
+  answerEl.textContent = 'ERROR';
+  answerEl.className = 'answer error';
+  metaEl.replaceChildren();
+  askedEl.textContent = message;
+  whyEl.hidden = true;
+  document.getElementById('card').classList.add('error-card');
+  resultEl.classList.add('show');
+}
+
+function metaItem(label, value) {
+  const span = document.createElement('span');
+  const b = document.createElement('b');
+  b.textContent = value;
+  span.append(document.createTextNode(label + ' '), b);
+  return span;
+}
+
+function showResult(data, question) {
+  document.getElementById('card').classList.remove('error-card');
+  answerEl.textContent = String(data.answer || '').toUpperCase();
+  answerEl.className = 'answer ' + (data.answer === 'yes' ? 'yes' : 'no');
+  metaEl.replaceChildren();
+  metaEl.append(metaItem('model', data.model || '—'));
+  metaEl.append(metaItem('provider', data.provider || '—'));
+  if (data.confidence != null) metaEl.append(metaItem('confidence', Math.round(data.confidence * 100) + '%'));
+  metaEl.append(metaItem('latency', data.latencyMs + ' ms'));
+  askedEl.replaceChildren();
+  const q = document.createElement('q');
+  q.textContent = question;
+  askedEl.append(document.createTextNode('Question: '), q);
+  whyEl.hidden = true;
+  reasoningEl.textContent = '';
+  resultEl.classList.add('show');
+}
+
+async function loadReasoning(id) {
+  try {
+    const res = await fetch('/v1/traces/' + encodeURIComponent(id));
+    if (!res.ok) return;
+    const trace = await res.json();
+    const reasoning = trace?.raw?.reasoning || '';
+    const raw = trace?.raw?.content || '';
+    reasoningEl.textContent =
+      (reasoning ? 'REASONING\n' + reasoning : 'REASONING\n(none stored)') +
+      '\n\nRAW REPLY\n' + (raw || '(empty)');
+    whyEl.hidden = false;
+  } catch {
+    /* reasoning is optional */
+  }
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const context = contextEl.value;
+  const question = questionEl.value.trim();
+  if (!question) {
+    showError('Enter a question first.');
+    questionEl.focus();
+    return;
+  }
+
+  const mine = ++requestCounter;
+  setLoading(true);
+  try {
+    const res = await fetch('/v1/decide', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ context, question }),
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON error */ }
+    if (mine !== requestCounter) return;
+    if (!res.ok) {
+      showError(data?.error?.message || ('Request failed (HTTP ' + res.status + ')'));
+      return;
+    }
+    showResult(data, question);
+    if (data.id) loadReasoning(data.id);
+  } catch (error) {
+    if (mine === requestCounter) showError('Could not reach /v1/decide: ' + (error?.message || 'network error'));
+  } finally {
+    if (mine === requestCounter) setLoading(false);
+  }
+});
+
+async function refreshStatus() {
+  try {
+    const res = await fetch('/healthz');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const health = await res.json();
+    statusEl.textContent = health.model + ' · ' + health.provider;
+    if (health.mock) {
+      statusEl.textContent += ' · mock';
+      statusEl.classList.add('mock');
+    } else {
+      statusEl.classList.remove('mock');
+    }
+  } catch {
+    statusEl.textContent = 'offline';
+    statusEl.classList.add('mock');
+  }
+}
+refreshStatus();
+</script>
+</body>
+</html>

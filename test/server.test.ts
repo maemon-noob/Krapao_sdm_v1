@@ -148,6 +148,26 @@ describe("HTTP API", () => {
     expect(models.data.map((m) => m.id)).toContain("mistral-5-nano");
   });
 
+  it("serves the two-input demo page at /demo.html and /demo", async () => {
+    const { app } = appWith();
+    const res = await app.request("/demo.html");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain('id="context"');
+    expect(html).toContain('id="question"');
+    expect(html).toContain("/v1/decide");
+    const redirect = await app.request("/demo");
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe("/demo.html");
+  });
+
+  it("keeps the demo page public when API keys are configured", async () => {
+    const { app } = appWith({ SDM_API_KEYS: "secret-key" });
+    expect((await app.request("/demo.html")).status).toBe(200);
+    expect((await app.request("/ui")).status).toBe(401);
+  });
+
   it("exposes a mock indicator on /healthz", async () => {
     const { app } = appWith();
     const health = (await (await app.request("/healthz")).json()) as { mock: boolean; model: string };

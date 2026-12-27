@@ -62,7 +62,7 @@ npm ci --ignore-scripts
 npm run verify
 SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
   SDM_MODEL=mistral-5-nano SDM_PROVIDER=custom \
-  npm run serve          # http://127.0.0.1:8099
+  npm run serve          # http://127.0.0.1:8099  · demo: /demo.html
 ```
 
 `NANO_BASE_URL` / `NANO_API_KEY` and `CUSTOM_BASE_URL` / `CUSTOM_API_KEY` are accepted as credential fallbacks. With no base URL (or `SDM_FORCE_MOCK=1`) the router runs an explicit offline mock provider; `/healthz` reports `"mock": true`, and the `decide` CLI refuses to run on mock unless `--allow-mock` is passed.
@@ -77,6 +77,7 @@ SDM_BASE_URL="https://…/v1" SDM_API_KEY="…" \
 | `GET /v1/models` | Virtual alias + configured decider model |
 | `GET /v1/traces`, `/v1/traces/:id` | Recent traces / full trace with prompt and reasoning |
 | `GET /ui` | Live trace viewer |
+| `GET /demo.html` (alias `/demo`) | Two-input demo page: context + question → yes/no, with reasoning toggle |
 | `GET /healthz` | Liveness, model, provider, mock flag, trace count |
 
 OpenAI-compatible example:
@@ -132,6 +133,18 @@ npm run models
 - Closed-world `NO` is the right default for gated decisions but can disagree with open-world questions where "not stated" should be "unknown". If you need abstention, change the prompt and parser deliberately — v1 does not have a third answer.
 - Prompt instructions tell the model to treat the context as data, but that is not a security boundary.
 - Privacy: the full context and question are sent to the configured provider and stored in memory/trace. Use an approved endpoint and keep secrets out of context; disable reasoning persistence with `SDM_TRACE_REASONING=0` if needed.
+
+## Deployed instance
+
+This machine runs `krapao-sdm.service` (systemd, enabled at boot) from `/root/workspace/Krapao_sdm_v1`:
+
+```sh
+systemctl status krapao-sdm
+# demo:  http://<host>:8099/demo.html
+# traces: http://<host>:8099/ui
+```
+
+Credentials live in `/root/workspace/Krapao_sdm_v1/.env` (mode 0600, gitignored) with `SDM_HOST=0.0.0.0`, `SDM_PORT=8099`, `SDM_MODEL=mistral-5-nano`, `SDM_PROVIDER=custom`. Rebuild with `npm run build`, then `systemctl restart krapao-sdm`.
 
 ## Tests
 

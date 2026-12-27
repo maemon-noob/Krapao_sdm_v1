@@ -18,6 +18,7 @@
     "NOTICE",
     "CHANGELOG.md",
     ".env.example",
+    "demo.html",
     "prototype.json",
     "eval/cases.json",
     "eval/run.mjs",

@@ -1,4 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { modelSpec } from "./config.js";
@@ -15,6 +17,9 @@ export const ALIASES = [
   "krapao_sdm",
   "sdm_v1",
 ];
+
+const DEMO_FILE = fileURLToPath(new URL("../demo.html", import.meta.url));
+const PUBLIC_PATHS = new Set(["/healthz", "/demo", "/demo.html"]);
 
 interface ChatCompletionBody {
   model?: string;
@@ -107,7 +112,7 @@ export function createApp(router: DecisionRouter): Hono {
 
   app.use("*", async (c, next) => {
     const path = c.req.path;
-    if (config.apiKeys.length === 0 || path === "/healthz") return next();
+    if (config.apiKeys.length === 0 || PUBLIC_PATHS.has(path)) return next();
     const auth = c.req.header("authorization") ?? "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     if (!token || !config.apiKeys.some((key) => constantTimeEqual(key, token))) {
@@ -269,6 +274,16 @@ export function createApp(router: DecisionRouter): Hono {
   });
 
   app.get("/ui", (c) => c.html(uiHtml()));
+
+  app.get("/demo.html", (c) => {
+    try {
+      return c.html(readFileSync(DEMO_FILE, "utf8"));
+    } catch {
+      return c.json(errorBody("not_found", "demo.html is missing"), 404);
+    }
+  });
+
+  app.get("/demo", (c) => c.redirect("/demo.html"));
 
   app.notFound((c) => c.json(errorBody("not_found", "route not found"), 404));
 

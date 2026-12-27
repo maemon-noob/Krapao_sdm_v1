@@ -10,3 +10,5 @@
 - Traces with prompt, raw content, reasoning, usage, latency and cost; `/v1/traces`, `/v1/traces/:id` and `/ui` viewer; optional JSONL trace file.
 - Live evaluation with `mistral-5-nano` via the `custom` provider on 48 balanced hand-built decisions × 2 runs: 96/96 correct, 0 flips, mean 908 ms, $0.
 - 36 tests covering parser, router, single-dispatch transport and HTTP API.
+- Demo page `demo.html` served at `/demo.html` (alias `/demo`): two inputs (context, question), submit, yes/no answer card with confidence, latency and an optional model-reasoning panel.
+- Deployed locally as systemd unit `krapao-sdm.service` on `0.0.0.0:8099`; demo at `http://<host>:8099/demo.html`.
